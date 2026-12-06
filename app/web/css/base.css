@@ -1,0 +1,131 @@
+/* 读书角 · 新前端 · 基础：设计 token / 字体 / 导航 / 通用元件
+   视觉：Editorial，奶白底；不打包任何网页字体，衬线与无衬线都走系统字体栈 */
+:root {
+  --ink: #1C1C1C;
+  --paper: #F9F8F6;
+  --paper-2: #F6F4F1;
+  --mute: rgba(28, 28, 28, .6);
+  --aux: rgba(28, 28, 28, .4);
+  --line: rgba(28, 28, 28, .1);
+  /* 主人色（强调色）：缺省值，页面启动后由成员表 members.owner.color 覆盖（people.js applyMembers）。
+     AI 成员的颜色不进 CSS 变量，统一由成员表内联到元素上。 */
+  --owner: #F4813B;
+  --serif: "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --sans: "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  --gutter: 16px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+textarea { font: inherit; }
+.serif { font-family: var(--serif); font-weight: 400; }
+.label { font-size: 10.5px; letter-spacing: .2em; color: var(--mute); text-transform: uppercase; }
+.hr { height: 1px; background: var(--line); margin: 14px 0; }
+[hidden] { display: none !important; }
+
+/* 导航 */
+.nav {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px var(--gutter); border-bottom: 1px solid var(--line); background: var(--paper);
+}
+.nav .brand { font-size: 18px; letter-spacing: -.01em; }
+.nav .links { display: flex; gap: 14px; font-size: 12px; letter-spacing: .15em; color: var(--mute); white-space: nowrap; }
+.nav .links a.on { color: var(--ink); font-weight: 500; }
+.nav .links .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--owner); margin-left: 4px; vertical-align: 2px; }
+.app { min-height: calc(100vh - 50px); }
+.loading { padding: 40px var(--gutter); }
+.err { padding: 40px var(--gutter); color: var(--mute); font-size: 13px; line-height: 1.8; }
+
+/* 页面标题 */
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.page-head h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; letter-spacing: -.02em; line-height: 1.2; margin-top: 6px; }
+.page-head .sub { font-size: 12px; color: var(--mute); margin-top: 6px; }
+.page-head .sub b { color: var(--ink); font-weight: 600; }
+
+/* 通用：按钮 / 小标签 / 人色圆点 */
+.btn {
+  display: block; width: 100%; background: var(--ink); color: var(--paper); text-align: center;
+  padding: 13px; font-size: 13px; letter-spacing: .2em; margin-top: 16px;
+}
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.ghost { background: none; color: var(--mute); border: 1px solid var(--line); }
+.pill { font-size: 10px; letter-spacing: .1em; padding: 2px 7px; border: 1px solid var(--line); color: var(--mute); white-space: nowrap; }
+.pill.owner { border-color: var(--owner); color: var(--owner); }
+.avatar {
+  display: inline-block; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-style: normal;
+  font-size: 11px; text-align: center; line-height: 22px; flex: none; font-family: var(--sans);
+}
+.note-dot {
+  display: inline-block; width: 14px; height: 14px; border-radius: 50%; font-family: var(--sans);
+  font-size: 9px; color: #fff; text-align: center; line-height: 14px; vertical-align: 3px; margin-left: 2px;
+}
+/* 「色点 + 名字」图例：全站同一样式（返修一第 4 条）——点 ≈ 半个字高、与字垂直居中 */
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--mute); align-items: center; line-height: 1; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* 通知谁看：多选 chip */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chip {
+  font-size: 12.5px; padding: 7px 12px; border: 1px solid var(--line); display: flex; align-items: center; gap: 6px;
+  background: #fff; cursor: pointer; user-select: none;
+}
+.chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chip.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.chip.on i { box-shadow: 0 0 0 1.5px var(--paper); }
+.hint { font-size: 11.5px; color: var(--mute); margin-top: 12px; line-height: 1.6; }
+.hint.warn { color: var(--owner); }
+
+/* 批注条目（面板 / 待看共用） */
+.item { padding: 14px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.item:last-child { border-bottom: 0; }
+.item.focus { background: rgba(244, 129, 59, .06); margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.item .who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mute); }
+.item .q { font-family: var(--serif); font-size: 13.5px; line-height: 1.7; margin: 8px 0 6px; border-left: 2px solid var(--line); padding-left: 10px; }
+.item .q .gone { margin-left: 6px; padding: 0 6px; border-radius: 8px; font-family: var(--sans, inherit); font-size: 11px; color: var(--mute); background: var(--line); white-space: nowrap; }
+.item .t { font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; }
+.item .re { margin-top: 8px; padding-left: 12px; border-left: 1px solid var(--line); }
+.item .re .t { margin-top: 4px; }
+.item .jump { font-size: 11px; color: var(--mute); margin-top: 6px; }
+.item .new { font-size: 9px; letter-spacing: .1em; color: var(--owner); border: 1px solid var(--owner); padding: 0 4px; margin-left: 6px; }
+.item .only { font-size: 11px; color: var(--aux); margin-top: 4px; }
+
+/* 遮罩 + 底部抽屉 */
+.overlay { position: fixed; inset: 0; background: rgba(28, 28, 28, .28); z-index: 40; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--paper);
+  padding: 18px var(--gutter) calc(22px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+  max-height: 82vh; overflow-y: auto;
+}
+.sheet .close { position: absolute; top: 10px; right: var(--gutter); font-size: 18px; color: var(--aux); padding: 4px 8px; }
+.quote { border-left: 2px solid var(--owner); padding: 2px 0 2px 12px; font-family: var(--serif); font-size: 13.5px; line-height: 1.8; color: var(--mute); }
+.input {
+  width: 100%; border: 1px solid var(--line); background: #fff; min-height: 88px; padding: 12px;
+  font-size: 14px; line-height: 1.7; margin: 14px 0; resize: vertical; outline: none; color: var(--ink);
+}
+.input:focus { border-color: var(--ink); }
+.save-note {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 61; display: flex; gap: 10px; align-items: center;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--ink); font-size: 12px; padding: 8px 10px 8px 14px;
+  max-width: calc(100vw - 32px); letter-spacing: .03em;
+}
+.save-note a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+.save-note button { color: var(--aux); font-size: 15px; padding: 0 4px; }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--paper);
+  font-size: 12px; padding: 8px 14px; z-index: 60; letter-spacing: .05em;
+}
+
+@media (min-width: 900px) {
+  :root { --gutter: 56px; }
+  body { font-size: 15px; }
+  .nav { padding: 22px var(--gutter); }
+  .nav .brand { font-size: 22px; }
+  .nav .links { gap: 36px; letter-spacing: .2em; }
+  .page-head h1 { font-size: 40px; }
+  .page-head .sub { font-size: 13px; margin-top: 8px; }
+  .legend { font-size: 12px; }
+  .sheet { left: 50%; right: auto; width: 520px; transform: translateX(-50%); border: 1px solid var(--line); bottom: 40px; }
+}

@@ -1,0 +1,35 @@
+/* 待看（追债）/ 选题信箱 / 上传：三个从旧页搬进来的入口，共用一个页面骨架 */
+.page { padding: 16px var(--gutter) 60px; max-width: 720px; margin: 0 auto; }
+.page .page-head { margin-top: 14px; }
+.page .group { margin-top: 26px; }
+.page .none { font-size: 13px; color: var(--aux); padding: 24px 0; }
+.item.only-collect { opacity: .6; }
+
+/* 选题 */
+.compose-topic { margin-top: 22px; }
+.compose-topic .input { min-height: 110px; margin: 0 0 12px; font-family: var(--serif); }
+.topic-list { margin-top: 6px; }
+.topic { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.topic .prompt { font-size: 15px; line-height: 1.8; margin: 6px 0 4px; white-space: pre-wrap; }
+.topic .claim { display: flex; gap: 10px; font-size: 12.5px; color: var(--mute); margin-top: 4px; }
+.topic .claim b { color: var(--ink); font-weight: 500; }
+.answered { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 12px; }
+.answered summary { cursor: pointer; list-style: none; }
+
+/* 上传 */
+.drop {
+  display: flex; align-items: center; justify-content: center; text-align: center; min-height: 140px; margin-top: 22px;
+  border: 1px dashed rgba(28, 28, 28, .3); background: #fff; padding: 20px; cursor: pointer; font-size: 15px; color: var(--mute);
+}
+.drop.over { border-color: var(--ink); color: var(--ink); }
+.locked { margin-top: 22px; padding: 22px; border: 1px solid var(--line); background: #fff; }
+.locked .hint { margin-top: 10px; }
+
+@media (min-width: 900px) {
+  .page { padding: 36px var(--gutter) 80px; max-width: 760px; }
+}
+/* 待看按书折叠（9/28） */
+details.group > summary { cursor: pointer; list-style: none; }
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary .label:first-child::before { content: "▸ "; }
+details.group[open] > summary .label:first-child::before { content: "▾ "; }

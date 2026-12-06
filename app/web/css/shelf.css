@@ -1,0 +1,100 @@
+/* 书架：在读封面朝外、其余露书脊、书高按章节数；书签垂书高 ~1/8，书名从书签尾下方开始
+   同一份 DOM，手机小书架、桌面大书架（>=900px 换尺寸） */
+.shelf-page { padding: 22px var(--gutter) 60px; }
+.shelf-name { display: flex; justify-content: space-between; margin-top: 26px; }
+/* 书柜（返修三追加）：只有顶板和底板两根粗木板，没有左右竖板、没有外框描边；中间每层的隔板更细。阴影都在板下沿 */
+.case {
+  --wood: #D3C9BA; --wood-dark: #B3A796; /* 冷调淡木（白蜡木感），跟 Editorial 灰白靠 */ --board: 9px; --row-gap: 26px; --cap: 14px;
+  position: relative; margin-top: 10px; padding: 20px 6px 0;
+  background: #EDEBE7; /* 背板：与页面同色系、比 --paper 暗约 4%，只铺在顶底板之间，白书仍分得出来 */
+  border-top: var(--cap) solid var(--wood); border-bottom: var(--cap) solid var(--wood);
+  box-shadow: 0 5px 10px -5px rgba(28, 28, 28, .18); /* 底板下沿的影子（收轻） */
+}
+.case::before { /* 顶板下沿的影子 */
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(28, 28, 28, .10), rgba(28, 28, 28, 0));
+}
+.case::after { /* 顶板、底板自己的深色下沿 */
+  content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 3px; background: var(--wood-dark); opacity: .45;
+}
+.shelf {
+  --shelf-h: 162px; --spine-w: 30px; --face-w: 92px; --base: 112px; --step: 1.6px; --gap: 5px; /* 书高 112–147、封面 138，层高 162：书顶离上板 ≥ 15px（9/28 主人：层太高留白散，190→162） */
+  --pitch: calc(var(--shelf-h) + var(--board) + var(--row-gap)); /* 必须定义在 .shelf 上：--shelf-h 在这层才可见 */
+  display: flex; flex-wrap: wrap; align-items: stretch; column-gap: var(--gap); row-gap: calc(var(--board) + var(--row-gap));
+  padding: 0 4px 0;
+  background: repeating-linear-gradient(to bottom,
+    transparent 0, transparent var(--shelf-h),
+    #DBD2C5 var(--shelf-h), #CCC1B0 calc(var(--shelf-h) + var(--board) - 3px),
+    var(--wood-dark) calc(var(--shelf-h) + var(--board) - 3px), var(--wood-dark) calc(var(--shelf-h) + var(--board)),
+    rgba(28, 28, 28, .08) calc(var(--shelf-h) + var(--board)), rgba(28, 28, 28, 0) calc(var(--shelf-h) + var(--board) + 14px), /* 隔板下方背板上的柔影（收轻） */
+    transparent var(--pitch));
+}
+.shelf.empty { display: flex; align-items: center; justify-content: center; color: var(--aux); font-size: 12px; height: 90px; background: none; padding: 0; }
+/* 每本书站在一个等高的格子里，这样每一层等高、木板正好落在脚下 */
+.slot { display: flex; align-items: flex-end; height: var(--shelf-h); flex: none; }
+.spine {
+  position: relative; flex: none; width: var(--spine-w);
+  /* 书高 = 底 + min(章节数, 22) × 步长（--n 由页面按章节数写入） */
+  height: calc(var(--base) + min(var(--n, 3), 22) * var(--step));
+  border: 1px solid var(--line); background: #fff; margin-bottom: 2px; /* 书底完整边线 + 抬 2px：书"放在"板上，不是插进板里 */
+  box-shadow: 1px 0 0 rgba(28, 28, 28, .06), 0 3px 3px -1px rgba(28, 28, 28, .18); /* 板面上一小片接触阴影 */
+  /* vertical-rl 下主轴是竖的：justify=靠上、align=水平居中（主人 9/28 第一条反馈：竖排书名要在书脊宽度内居中） */
+  display: flex; align-items: center; justify-content: flex-start; padding-top: 10px;
+  font-family: var(--serif); font-size: 12px; letter-spacing: .15em; writing-mode: vertical-rl; overflow: visible;
+}
+.spine .title { display: block; white-space: nowrap; }
+/* 长书名：缩到下限还放不下 → 竖排两列（列间距靠 line-height），两列在书脊宽度内居中；再放不下由 fitTitles() 给最矮高度 */
+.spine .title.two-col { white-space: normal; line-height: 1.35; }
+.spine.has-ribbon { padding-top: 30px; }
+.spine.face {
+  width: var(--face-w); min-height: calc(var(--face-w) * 1.5); /* 封面朝外接近真实书封 2:3，章节少也不矮胖 */
+  writing-mode: horizontal-tb; flex-direction: column; justify-content: space-between;
+  /* align-items: stretch（主人 9/28 第二条反馈）：.body 撑满书名可用宽度（= 封面宽度 − 左右固定留白），书名/作者才能水平居中 */
+  align-items: stretch; padding: 24px 10px 8px; font-size: 15px; line-height: 1.3; letter-spacing: .02em; /* 顶部 24px 是标签那一行；左右 10px 是书名区固定留白（手机） */
+  background: linear-gradient(180deg, #fff 0, #fff 52%, #F4F2EE 100%); /* 封面管线未接：淡色块占位 */
+}
+/* 封面书名换行时两行均分，不让最后一行只剩一个字（"寻梦环游 / 记"） */
+.spine.face .title { white-space: normal; max-height: none; overflow: visible; text-wrap: balance; text-align: center; }
+.spine.face.has-ribbon .body { margin-top: 20px; }
+.spine.face small { display: block; font-family: var(--sans); font-size: 9px; letter-spacing: .08em; color: var(--mute); writing-mode: horizontal-tb; white-space: nowrap; text-align: center; }
+/* 连载/完结小标签：半透明底 + 细描边 + muted 字；单独占封面顶部一行靠右，封面正文（.body）从标签行下方开始，任何书名长度都不重叠 */
+.spine .tag {
+  position: absolute; right: 5px; top: 5px; font-family: var(--sans); writing-mode: horizontal-tb;
+  font-size: 8px; line-height: 12px; letter-spacing: .1em; color: var(--mute); padding: 0 4px;
+  background: rgba(255, 255, 255, .3); border: 1px solid rgba(28, 28, 28, .14); backdrop-filter: blur(2px);
+}
+.spine .newdot { position: absolute; right: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--owner); border: 1px solid var(--paper); }
+.ribbon { position: absolute; top: -1px; width: 5px; height: 13%; z-index: 2; }
+.ribbon::after {
+  content: ""; position: absolute; bottom: 0; left: 0;
+  border-left: 2.5px solid transparent; border-right: 2.5px solid transparent; border-bottom: 4px solid #fff;
+}
+/* 有封面/书脊底图时：图垫底（奶白底 + 下半部物件），字照旧由页面叠加（ribbon-layout-v2 的样子） */
+/* 书脊：有封面的书用封面主色从顶到底渐变淡出（spinecolor.js 取色）；没封面的纯纸色 */
+.spine.tinted { background: linear-gradient(to bottom, var(--tint) 0, rgba(255, 255, 255, 0) 100%), #fff; } /* 定稿：整根渐变淡出 */
+/* 封面朝外的插画：不整张垫底，只放在书名/作者下方的空白区（高度由 fitCoverArt() 量），gen_cover 封面图物件带在 52%–92%，
+   所以图高 = 区高 / .4，贴底居中；放不下就随区高缩，太矮就不画 */
+.spine.face .art { position: absolute; left: 0; right: 0; bottom: 0; height: 0; z-index: 0; background: center 92.5% / auto 208% no-repeat; } /* 10/1：管线封面的画都落在 52%–92%，旧的 100%/250% 只露 60%–100%（姆明的头被切）；现在露 48%–96%，图区高度由 fitCoverArt 锁死 */
+.spine.face .body { position: relative; z-index: 1; }
+.spine.has-img { border-color: rgba(28, 28, 28, .14); }
+.spine.face.has-img { background: #F5EFE3; }
+.spine.face .by { display: block; font-family: var(--sans); font-size: 9px; letter-spacing: .1em; color: var(--mute); margin: 2px 0 0; writing-mode: horizontal-tb; text-align: center; }
+.spine.face .body { display: flex; flex-direction: column; }
+.case-wrap { }
+.shelf-foot { margin-top: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.legend-desk { display: none; }
+
+@media (min-width: 900px) {
+  .shelf-page { padding: 40px var(--gutter) 80px; max-width: 1400px; margin: 0 auto; }
+  .shelf-name { margin-top: 36px; }
+  .case { --board: 10px; --row-gap: 34px; --cap: 18px; padding: 26px 12px 0; }
+  .shelf { --shelf-h: 250px; --spine-w: 40px; --face-w: 150px; --base: 170px; --step: 3px; --gap: 8px; padding: 0 10px 0; } /* 书高 170–236、封面 225，层高 250（9/28 280→250） */
+  .spine { font-size: 14px; padding-top: 14px; }
+  .spine.has-ribbon { padding-top: 40px; }
+  .spine.face { font-size: 20px; padding: 30px 14px 10px; } /* 左右 14px 是桌面书名区固定留白 */
+  .spine.face.has-ribbon .body { margin-top: 26px; }
+  .spine.face small { font-size: 10px; }
+  .spine .tag { font-size: 9px; line-height: 14px; right: 7px; top: 7px; }
+  .legend-desk { display: block; }
+  .legend-mobile { display: none; }
+}
