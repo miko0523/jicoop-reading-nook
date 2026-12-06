@@ -1,4 +1,4 @@
-# Reading Nook (extended edition)
+# JICOOP Reading Nook (an extended Reading Nook)
 
 [中文](README.md) · **English**
 
@@ -43,8 +43,8 @@ The original upstream UI is still at `/`; the new UI is at `/v2/`. Both use the 
 Requirements: Python 3.10 or newer (standard library only), git, a browser.
 
 ```bash
-git clone <this repository URL> reading-nook
-cd reading-nook
+git clone <this repository URL> jicoop-reading-nook
+cd jicoop-reading-nook
 cp app/config.example.json app/config.json
 ```
 

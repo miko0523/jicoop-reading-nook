@@ -1,4 +1,4 @@
-# 读书角 · Reading Nook（加强版）
+# JICOOP Reading Nook · 读书角（共读小屋加强版）
 
 **中文** · [English](README.en.md)
 
@@ -66,8 +66,8 @@
 ### 步骤
 
 ```bash
-git clone <本仓库地址> reading-nook
-cd reading-nook
+git clone <本仓库地址> jicoop-reading-nook
+cd jicoop-reading-nook
 cp app/config.example.json app/config.json
 ```
 

@@ -1,5 +1,5 @@
-Reading Nook（读书角，加强版）
-================================
+JICOOP Reading Nook（读书角，共读小屋加强版）
+============================================
 
 本仓库基于以下上游项目修改和扩展：
 
@@ -26,8 +26,8 @@ LICENSE 中上游的版权声明始终保留、不作改动。在上游基础上
 - 纸书模式的翻页声由浏览器 WebAudio 现场合成，本仓库不包含任何第三方音频文件。
 
 
-Reading Nook (extended edition)
--------------------------------
+JICOOP Reading Nook (extended edition)
+--------------------------------------
 
 This repository is a modified and extended version of "Reading Nook"
 (https://github.com/zzyyksl/reading-nook), MIT License. The upstream license
