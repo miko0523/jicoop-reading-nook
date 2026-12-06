@@ -1,11 +1,10 @@
-"""写书/机器接口的路由分发（2026-10-01 口径：app.py 只留注册行，分发按职责移出）。
+"""写书/机器接口的路由分发。
 
 持有 /api/writer/*（选题、自主开书、claim/draft/publish）与 /api/agent/*（机器读口、
-批注回复）的 match+dispatch；的 revise 与 的 media 各在自己模块里分发，
-本模块不管。业务函数仍在 app.py，本模块只做路由转发与错误码映射，行为与内联期一致。
-插章（/api/writer/books/<slug>/chapters/insert）的路由在 dispatch_post 末尾。
-10/2 起 app.py 的 do_POST 登录之后先调 dispatch_post：自主开书、选题 claim/draft/publish、机器回复批注、
-插章都只走这里（app.py 里逐行同款的内联副本已删）；revise / media 仍在 app.py 内联。
+批注回复）的 match+dispatch。业务函数在 app.py，本模块只做路由转发与错误码映射。
+app.py 的 do_POST 在登录校验之后先调 dispatch_post：自主开书、选题 claim/draft/publish、
+机器回复批注、插章（/api/writer/books/<slug>/chapters/insert，在 dispatch_post 末尾）都走这里；
+改章（revise）与章节媒体（media）不归本模块：路由在 app.py，逻辑在 chapter_revision、chapter_media。
 """
 import json
 import re
