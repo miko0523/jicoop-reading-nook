@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly DATA_DIR=/var/lib/reading-nook
+readonly BACKUP_DIR=/var/backups/reading-nook
+
+inventory() {
+  find "$DATA_DIR" -xdev -type f -printf '%P\n' | LC_ALL=C sort
+}
+
+verify_archive() {
+  local archive=$1
+  test -f "$archive"
+  test -f "$archive.sha256"
+  (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256" >/dev/null)
+  if tar -tzf "$archive" | awk '/(^\/|(^|\/)\.\.($|\/)|(^|\/)config\.json$)/ {bad=1} END {exit bad ? 0 : 1}'; then
+    echo "unsafe or secret-bearing archive" >&2
+    exit 1
+  fi
+  tar -tzf "$archive" >/dev/null
+}
+
+case "${1:---run}" in
+  --dry-run)
+    test -d "$DATA_DIR"
+    test ! -e "$DATA_DIR/config.json"
+    printf 'data_files=%s\n' "$(inventory | wc -l)"
+    printf 'data_bytes=%s\n' "$(du -sb "$DATA_DIR" | awk '{print $1}')"
+    printf 'config_included=no\n'
+    ;;
+  --run)
+    install -d -m 0700 -o root -g root "$BACKUP_DIR"
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    tmp=$(mktemp "$BACKUP_DIR/.reading-nook-$stamp.XXXXXX.tar.gz")
+    trap 'rm -f "$tmp"' EXIT
+    tar --one-file-system -C /var/lib -czf "$tmp" reading-nook
+    chmod 0600 "$tmp"
+    archive="$BACKUP_DIR/reading-nook-$stamp.tar.gz"
+    mv "$tmp" "$archive"
+    sha256sum "$archive" | sed "s#  $archive#  $(basename "$archive")#" >"$archive.sha256"
+    chmod 0600 "$archive.sha256"
+    verify_archive "$archive"
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name 'reading-nook-*.tar.gz*' -mtime +14 -delete
+    printf '%s\n' "$archive"
+    ;;
+  --verify)
+    test "$#" -eq 2
+    verify_archive "$2"
+    echo verified
+    ;;
+  --restore-dry-run)
+    test "$#" -eq 2
+    verify_archive "$2"
+    tmp=$(mktemp -d /var/tmp/reading-nook-restore-check.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    tar -xzf "$2" -C "$tmp" --no-same-owner --no-same-permissions
+    test -d "$tmp/reading-nook"
+    printf 'restored_files=%s\n' "$(find "$tmp/reading-nook" -xdev -type f | wc -l)"
+    printf 'restore_target=isolated-temp\n'
+    ;;
+  *)
+    echo "usage: $0 [--dry-run|--run|--verify ARCHIVE|--restore-dry-run ARCHIVE]" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,30 @@
+# /etc/systemd/system/reading.service
+# 服务器常驻（精简加固版，路径与用户名都是占位值，按自己的部署改）。用法：
+#   1. app/ 目录内容放到 /opt/reading-nook/，数据目录 /var/lib/reading-nook/
+#      （config.json 里 data_dir 指向数据目录，production/host/secure_cookies 三项按 README 配）
+#   2. 建专用用户：sudo useradd -r -s /usr/sbin/nologin reading
+#   3. sudo cp reading.service /etc/systemd/system/ && sudo systemd-analyze verify /etc/systemd/system/reading.service
+#      （verify 无输出即通过）
+#   4. sudo systemctl enable --now reading
+[Unit]
+Description=reading nook
+After=network.target
+
+[Service]
+Type=simple
+User=reading
+WorkingDirectory=/opt/reading-nook
+ExecStart=/usr/bin/python3 /opt/reading-nook/app.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/reading-nook
+PrivateTmp=true
+# 资源上限（防无界线程/内存失控；公网侧连接数与请求体由反代再限一道）
+TasksMax=64
+MemoryMax=256M
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

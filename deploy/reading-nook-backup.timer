@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Reading Nook data backup
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+RandomizedDelaySec=20m
+Persistent=true
+Unit=reading-nook-backup.service
+
+[Install]
+WantedBy=timers.target

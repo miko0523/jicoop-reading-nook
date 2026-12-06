@@ -1,0 +1,15 @@
+[Unit]
+Description=Back up Reading Nook data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/reading-nook-backup --run
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/var/lib/reading-nook
+ReadWritePaths=/var/backups/reading-nook

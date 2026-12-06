@@ -1,0 +1,43 @@
+# 读书角加固版 systemd 单元示例。以下都是占位值，按自己的部署改：
+#   User/Group=reading           专用系统用户（sudo useradd -r -s /usr/sbin/nologin reading）
+#   /opt/reading-nook            代码目录（app/ 的内容），只读
+#   /etc/reading-nook            放 config.json（与可选的断言密钥文件），只读
+#   /var/lib/reading-nook        数据目录（config.json 的 data_dir 指向它），唯一可写
+# 启动脚本读的是代码目录下的 config.json：可以把 /etc/reading-nook/config.json 软链过去。
+[Unit]
+Description=Reading Nook
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=reading
+Group=reading
+WorkingDirectory=/opt/reading-nook
+Environment=PYTHONDONTWRITEBYTECODE=1
+# 只有 owner_auth.mode=proxy_assertion 且 key_file_env 指向这个变量名时才需要（密钥文件须 0600）：
+# Environment=NOOK_OWNER_ASSERTION_KEY_FILE=/etc/reading-nook/owner_assertion.key
+ExecStart=/usr/bin/python3 -B /opt/reading-nook/app.py
+Restart=on-failure
+RestartSec=3
+UMask=0027
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadOnlyPaths=/opt/reading-nook /etc/reading-nook
+ReadWritePaths=/var/lib/reading-nook
+
+TasksMax=64
+MemoryMax=256M
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target
