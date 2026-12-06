@@ -93,13 +93,15 @@ python3 app/app.py
    程序会按「第N章」这类标题自动拆章；拆不出来（比如不到 3 章、每章太短）就按字数切。
 3. 回到书架，点开这本书开始读。选中文字可以划线、写想法。
 
-也可以用命令行上传（先登录拿到会话 cookie）：
+也可以用命令行上传（先登录拿到会话 cookie；cookie 存在仓库外的临时文件里，用完删掉）：
 
 ```bash
-curl -s -c cookie.txt -H 'Content-Type: application/json' \
+COOKIE=$(mktemp)
+curl -s -c "$COOKIE" -H 'Content-Type: application/json' \
   -d '{"passcode":"<你的口令>"}' http://127.0.0.1:8000/api/login
-curl -s -b cookie.txt -H 'X-Filename: my-book.txt' \
+curl -s -b "$COOKIE" -H 'X-Filename: my-book.txt' \
   --data-binary @my-book.txt http://127.0.0.1:8000/api/upload
+rm -f "$COOKIE"
 ```
 
 停止服务按 `Ctrl+C`。数据缺省写在 `app/` 目录里（`books/`、`progress.json` 等），想放别处就配 `data_dir`。

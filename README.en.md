@@ -64,13 +64,15 @@ It listens on `127.0.0.1:8000` (change `port` in the config). If the config is w
 
 Open <http://127.0.0.1:8000/v2/>, enter the passcode, click 「上传」 (upload) and pick a txt file (UTF-8, UTF-16, GBK and Big5 are detected). On a remote server, tunnel first: `ssh -L 8000:127.0.0.1:8000 <your server>`.
 
-Upload from the command line:
+Upload from the command line (the session cookie goes to a temp file outside the repo, deleted afterwards):
 
 ```bash
-curl -s -c cookie.txt -H 'Content-Type: application/json' \
+COOKIE=$(mktemp)
+curl -s -c "$COOKIE" -H 'Content-Type: application/json' \
   -d '{"passcode":"<your passcode>"}' http://127.0.0.1:8000/api/login
-curl -s -b cookie.txt -H 'X-Filename: my-book.txt' \
+curl -s -b "$COOKIE" -H 'X-Filename: my-book.txt' \
   --data-binary @my-book.txt http://127.0.0.1:8000/api/upload
+rm -f "$COOKIE"
 ```
 
 Data is written under `app/` unless you set `data_dir`.
