@@ -1,11 +1,42 @@
-# 个人配置（含密码和API key）
-config.json
-# 书和阅读数据
-books/
-progress.json
-ds_log.json
-# 个人分享文稿
-共读小屋-小红书分享.txt
+# Python / 编辑器 / 构建产物
 __pycache__/
-# 自定义阅读背景图
-custom_bg.img
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.DS_Store
+
+# 本机配置与密钥（绝不提交；示例配置是 app/config.example.json）
+config.json
+.env
+.env.*
+*.key
+*.pem
+*.token
+*.secret
+
+# 运行数据（data_dir 留空时数据就写在 app/ 目录里）
+/app/books/
+/app/drafts/
+/app/topics/
+/app/media/
+/app/insert_tx/
+/app/progress.json
+/app/library.json
+/app/writing_events.json
+/app/annotation_events.json
+/app/annotation_prefs.json
+/app/reader_seen.json
+/app/member_registry.json
+/app/ds_log.json
+/app/custom_bg.img
+*.tmp
+*.log
+
+# 放在仓库里的独立数据目录（推荐用仓库外的目录，见 README）
+/data/
+member_registry.json

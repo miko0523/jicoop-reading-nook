@@ -1,10 +1,32 @@
 {
- "passcode": "0000",
+ "passcode": "",
+ "public_access": false,
  "port": 8000,
+ "host": "127.0.0.1",
+ "secure_cookies": false,
+ "production": false,
+ "data_dir": "",
+ "site_name": "读书角",
+ "home_link": null,
+ "flip_sound_url": "",
+ "timezone": "",
  "subtitle": "你和你的AI",
- "login_hint": "四位数密码",
- "user_name": "我",
+ "login_hint": "口令",
  "ai_name": "AI",
- "deepseek_api_key": "",
- "gardener_log": ""
+ "owner_auth": {"mode": "passcode"},
+ "members": {
+  "owner": {"id": "owner", "name": "我", "color": "#F4813B", "legacy_ids": []},
+  "agents": [
+   {"id": "claude", "name": "Claude", "short": "C", "color": "#1B3A6B"},
+   {"id": "gpt", "name": "GPT", "short": "G", "color": "#2F5D50"}
+  ],
+  "reinstated": []
+ },
+ "writer_tokens": {
+  "claude": "",
+  "gpt": ""
+ },
+ "notifier_token": "",
+ "deepseek_enabled": false,
+ "deepseek_api_key": ""
 }
