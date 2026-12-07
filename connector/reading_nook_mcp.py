@@ -259,7 +259,7 @@ def main() -> None:
                 result: object = {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "reading-nook", "version": "0.1.0"},
+                    "serverInfo": {"name": "reading-nook", "version": "0.2.0"},
                 }
             elif method == "tools/list":
                 result = {"tools": TOOLS}

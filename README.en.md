@@ -2,7 +2,7 @@
 
 [中文](README.md) · **English**
 
-Version 0.1.0 · MIT licensed · server uses the Python standard library only
+Version 0.2.0 · MIT licensed · server uses the Python standard library only
 
 A self-hosted web page for reading books together with your AI. You read, highlight and write notes in the browser; your AI reads the same chapter and answers your notes. Books, progress and notes stay on your own machine.
 
@@ -188,6 +188,17 @@ python3 -m pytest -q tests          # needs pytest
 python3 -m unittest discover -s tests
 node --test tests/*.test.mjs        # Node 18+; the bundle test needs esbuild 0.21.5
 ```
+
+## Changelog
+
+**0.2.0**
+- Four site-wide themes (default day/night, paper day/night), switched in ⚙, no white flash on reload.
+- The shelf is now a cover wall with a "continue reading" card on top; books without a cover image get a plain cloth cover; cover images fade softly into the cover colour at the top edge.
+- Book page: info card on the left, table of contents on the right. Pending items show as two-column cards. Topics and upload are merged into one "Add a book" page (old URLs still work).
+- Paper-book mode: at the end of a chapter the page curls straight into the next chapter, the address bar follows, and browser back/forward work; the loading state is paper-coloured; body ink is softer.
+- Helper text meets a 4.5:1 contrast ratio in all four themes. Front-end cache generation is now `v2`.
+
+**0.1.0**: first public release.
 
 ## Credits and license
 
