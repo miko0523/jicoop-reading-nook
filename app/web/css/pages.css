@@ -1,35 +1,106 @@
-/* 待看（追债）/ 选题信箱 / 上传：三个从旧页搬进来的入口，共用一个页面骨架 */
-.page { padding: 16px var(--gutter) 60px; max-width: 720px; margin: 0 auto; }
-.page .page-head { margin-top: 14px; }
-.page .group { margin-top: 26px; }
-.page .none { font-size: 13px; color: var(--aux); padding: 24px 0; }
-.item.only-collect { opacity: .6; }
+/* 待看（追债）/ 添书（选题信箱 + 上传合并）：视觉第二版，页头与版心同书架（base.css 的 .page-wide / .page-head） */
 
-/* 选题 */
-.compose-topic { margin-top: 22px; }
-.compose-topic .input { min-height: 110px; margin: 0 0 12px; font-family: var(--serif); }
-.topic-list { margin-top: 6px; }
-.topic { padding: 14px 0; border-bottom: 1px solid var(--line); }
-.topic .prompt { font-size: 15px; line-height: 1.8; margin: 6px 0 4px; white-space: pre-wrap; }
-.topic .claim { display: flex; gap: 10px; font-size: 12.5px; color: var(--mute); margin-top: 4px; }
-.topic .claim b { color: var(--ink); font-weight: 500; }
-.answered { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 12px; }
-.answered summary { cursor: pointer; list-style: none; }
-
-/* 上传 */
-.drop {
-  display: flex; align-items: center; justify-content: center; text-align: center; min-height: 140px; margin-top: 22px;
-  border: 1px dashed rgba(28, 28, 28, .3); background: #fff; padding: 20px; cursor: pointer; font-size: 15px; color: var(--mute);
+/* ---------- 待看：按书折叠（9/28 主人：默认收起，点书名展开），展开后电脑两列批注卡、手机单列 ---------- */
+.none { font-size: 13px; color: var(--aux); padding: 24px 0; }
+.pending-groups { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+details.p-group {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+  padding: 0 14px; box-shadow: var(--shadow-card);
 }
-.drop.over { border-color: var(--ink); color: var(--ink); }
-.locked { margin-top: 22px; padding: 22px; border: 1px solid var(--line); background: #fff; }
-.locked .hint { margin-top: 10px; }
+details.p-group[open] { padding-bottom: 14px; }
+details.p-group > summary {
+  cursor: pointer; list-style: none; min-height: 48px; padding: 12px 0;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  font-family: var(--serif); font-size: 15px;
+}
+details.p-group > summary::-webkit-details-marker { display: none; }
+details.p-group > summary .sum-left::before { content: "▸"; color: var(--aux); margin-right: 8px; font-family: var(--sans); }
+details.p-group[open] > summary .sum-left::before { content: "▾"; }
+details.p-group > summary .sum-cnt { font-family: var(--sans); font-size: 12px; color: var(--aux); white-space: nowrap; }
+.p-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-top: 4px; }
+.p-card {
+  padding: 15px 16px; background: var(--surface-paper); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; transition: border-color .15s;
+}
+.p-card:hover { border-color: var(--line-strong); }
+/* 只收藏不点名的（不催）：不再整体调淡（会把时间等小字压到 4.5:1 以下），改成虚线框 + 引文竖线退成灰 */
+.p-card.only-collect { background: transparent; border-style: dashed; }
+.p-card.only-collect .p-quote { border-left-color: var(--line-strong); }
+.p-who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mute); }
+.p-quote {
+  font-family: var(--serif); font-size: 14px; line-height: 1.75; margin: 10px 0 8px;
+  padding-left: 11px; border-left: 2px solid var(--owner); white-space: pre-wrap;
+}
+.p-note { font-size: 13.5px; line-height: 1.68; white-space: pre-wrap; }
+.p-jump { font-size: 12px; color: var(--mute); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; }
+.p-jump .go { white-space: nowrap; }
+
+/* ---------- 添书：左「请他们写」（选题信箱）、右「自己传」（上传 txt） ----------
+   电脑两栏等宽；两张卡用 subgrid 共享前四行（标题行 / 说明行 / 输入区 / 主按钮），所以标题、说明、文本框与拖拽框的上下沿、
+   两颗主按钮各自落在同一条水平线上；第五行只有左卡（选题历史），往下自己长，两张卡不要求等高。手机上下排。 */
+.add-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 16px; }
+.add-card {
+  scroll-margin-top: 104px; display: flex; flex-direction: column; /* 让开手机两行吸顶顶栏 */
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+  padding: 16px 16px 0; box-shadow: var(--shadow-card);
+}
+.add-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.add-head h2 { font-family: var(--serif); font-weight: 400; font-size: 19px; }
+.add-head .note { font-size: 12px; color: var(--aux); }
+.add-desc { font-size: 13px; color: var(--mute); margin-top: 10px; line-height: 1.6; }
+.add-input { margin-top: 14px; display: flex; flex-direction: column; }
+.add-action { padding-bottom: 16px; }
+.add-action .btn-primary { margin-top: 14px; }
+.add-action .hint { margin-top: 10px; }
+.add-action .hint a { text-decoration: underline; }
+.add-rest { padding-bottom: 18px; }
+.topic-ta {
+  display: block; width: 100%; height: 172px; min-height: 120px; padding: 12px 14px; resize: vertical; outline: none;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-family: var(--serif); font-size: 14.5px; line-height: 1.8; color: var(--ink);
+}
+.topic-ta::placeholder { color: var(--placeholder); }
+.topic-ta:focus { border-color: var(--line-strong); }
+.topic-sub-bar { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4px; padding-top: 6px; font-size: 12.5px; color: var(--mute); letter-spacing: .08em; }
+details.answered { margin-top: 18px; }
+details.answered > summary { cursor: pointer; list-style: none; min-height: 44px; align-items: center; }
+details.answered > summary::-webkit-details-marker { display: none; }
+details.answered > summary span:first-child::before { content: "▸ "; color: var(--aux); }
+details.answered[open] > summary span:first-child::before { content: "▾ "; }
+.topic-item { padding: 13px 15px; margin-top: 10px; background: var(--surface-paper); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.topic-item .t-meta { font-size: 11.5px; color: var(--aux); }
+.topic-item .t-prompt { font-family: var(--serif); font-size: 14.5px; line-height: 1.75; margin: 5px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.topic-item .t-claim { font-size: 12px; color: var(--mute); display: flex; gap: 8px; margin-top: 4px; }
+.topic-item .t-claim b { color: var(--ink); font-weight: 500; white-space: nowrap; }
+.drop {
+  height: 172px; padding: 20px; cursor: pointer; text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-paper); transition: border-color .15s;
+}
+.drop:hover, .drop.over { border-color: var(--ink); }
+.drop .drop-main { font-family: var(--serif); font-size: 16.5px; overflow-wrap: anywhere; }
+.drop .drop-sub { font-size: 12px; color: var(--mute); }
+.locked-box, .gate-box {
+  height: 172px; padding: 22px 18px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-paper);
+  display: flex; flex-direction: column; justify-content: center;
+}
+.locked-box .lk-title { font-family: var(--serif); font-size: 18px; }
+.locked-box .lk-text, .gate-box { font-size: 13px; color: var(--mute); line-height: 1.7; }
+.locked-box .lk-text { margin-top: 8px; }
 
 @media (min-width: 900px) {
-  .page { padding: 36px var(--gutter) 80px; max-width: 760px; }
+  .pending-groups { gap: 18px; margin-top: 22px; }
+  details.p-group { padding: 0 20px; }
+  details.p-group[open] { padding-bottom: 18px; }
+  details.p-group > summary { font-size: 16px; padding: 14px 0; }
+  .p-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+
+  .add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto auto 1fr; column-gap: 28px; row-gap: 0; margin-top: 22px; align-items: start; }
+  .add-card { display: grid; grid-template-rows: subgrid; padding: 22px 24px 0; scroll-margin-top: 84px; }
+  .add-card > * { align-self: start; }
+  .add-topics { grid-column: 1; grid-row: 1 / span 5; }
+  .add-upload { grid-column: 2; grid-row: 1 / span 4; }
+  .add-action { padding-bottom: 24px; }
+  .add-rest { padding-bottom: 24px; }
+  /* 主按钮下沿到卡底留白也一致：左卡第四行和右卡第四行同高（都是按钮 + 24px），选题历史从第五行顶开始 */
 }
-/* 待看按书折叠（9/28） */
-details.group > summary { cursor: pointer; list-style: none; }
-details.group > summary::-webkit-details-marker { display: none; }
-details.group > summary .label:first-child::before { content: "▸ "; }
-details.group[open] > summary .label:first-child::before { content: "▾ "; }

@@ -142,10 +142,10 @@ var api = {
     return data;
   },
   /** 一本书全部章节的批注：[{ch, annos}]，每章一格；后来一次请求，失败整本按空处理 */
-  bookAnnotations: async (book) => {
-    const got = await get(`annotations/${enc(book.slug)}`).catch(() => []);
+  bookAnnotations: async (book2) => {
+    const got = await get(`annotations/${enc(book2.slug)}`).catch(() => []);
     const byCh = new Map((Array.isArray(got) ? got : []).map((x) => [x.ch, x.annos]));
-    return book.chapters.map((_, ch) => {
+    return book2.chapters.map((_, ch) => {
       const annos = byCh.get(ch);
       return { ch, annos: Array.isArray(annos) ? annos : [] };
     });
@@ -265,6 +265,10 @@ function hasNewChapter(slug, chapterCount) {
   const map = readJSON(CHAPTERS_KEY, {});
   return slug in map && chapterCount > map[slug];
 }
+function seenChapterCount(slug) {
+  const map = readJSON(CHAPTERS_KEY, {});
+  return slug in map ? Number(map[slug]) : null;
+}
 function markChaptersSeen(slug, chapterCount) {
   const map = readJSON(CHAPTERS_KEY, {});
   map[slug] = chapterCount;
@@ -330,9 +334,46 @@ function applyMembers(data) {
   PEOPLE.user = cleanPerson(data && data.owner, "我");
   applySite(data && data.site);
   if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.style.setProperty("--owner", PEOPLE.user.color);
+    const style = document.documentElement.style;
+    for (const [k, v] of Object.entries(ownerTokens(PEOPLE.user.color))) style.setProperty(k, v);
   }
   return PEOPLE;
+}
+var OWNER_INK_GROUNDS = { light: "#EAE3D6", dark: "#322D27" };
+function rgbOf(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));
+  return m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : null;
+}
+function luminance(rgb) {
+  return rgb.map((v) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+function contrastRatio(a, b) {
+  const [x, y] = [luminance(rgbOf(a)), luminance(rgbOf(b))].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+function inkOn(hex, ground, toward, target = 4.5) {
+  const c = rgbOf(hex) || [0, 0, 0];
+  const t = toward === "white" ? [255, 255, 255] : [0, 0, 0];
+  for (let k = 0; k <= 20; k++) {
+    const mixed = c.map((v, i) => Math.round(v + (t[i] - v) * k / 20));
+    const out = "#" + mixed.map((v) => v.toString(16).padStart(2, "0")).join("");
+    if (contrastRatio(out, ground) >= target) return out;
+  }
+  return toward === "white" ? "#ffffff" : "#000000";
+}
+function ownerTokens(color) {
+  const rgb = rgbOf(color);
+  if (!rgb) return { "--owner": color };
+  return {
+    "--owner": color,
+    // 目标 4.8 而不是正好 4.5：给胶囊下面那层 --owner-soft 淡底留一点余量
+    "--owner-ink-light": inkOn(color, OWNER_INK_GROUNDS.light, "black", 4.8),
+    "--owner-ink-dark": inkOn(color, OWNER_INK_GROUNDS.dark, "white", 4.8),
+    "--owner-soft": `rgba(${rgb.join(", ")}, .07)`
+  };
 }
 function legendKeys() {
   return ["user", ...NOTIFY_CHOICES];
@@ -350,14 +391,14 @@ function person(key) {
 function canManageAnnotation(anno) {
   return VIEWER.canManage && !!anno && typeof anno.owner === "string" && OWNER_IDS.has(anno.owner);
 }
-function authorActor(book) {
-  if (book && typeof book === "object") {
-    if (typeof book.author_id === "string" && book.author_id) {
-      return book.author_id !== "user" && NOTIFY_CHOICES.includes(book.author_id) ? book.author_id : null;
+function authorActor(book2) {
+  if (book2 && typeof book2 === "object") {
+    if (typeof book2.author_id === "string" && book2.author_id) {
+      return book2.author_id !== "user" && NOTIFY_CHOICES.includes(book2.author_id) ? book2.author_id : null;
     }
-    return AUTHOR_NAMES[String(book.author || "").trim()] || null;
+    return AUTHOR_NAMES[String(book2.author || "").trim()] || null;
   }
-  return AUTHOR_NAMES[String(book || "").trim()] || null;
+  return AUTHOR_NAMES[String(book2 || "").trim()] || null;
 }
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -421,18 +462,18 @@ async function loadAll(force = false) {
 }
 async function findBook(slug) {
   if (!store.loadedAt) await loadAll();
-  let book = store.books.find((b) => b.slug === slug);
-  if (!book) {
+  let book2 = store.books.find((b) => b.slug === slug);
+  if (!book2) {
     await loadAll(true);
-    book = store.books.find((b) => b.slug === slug);
+    book2 = store.books.find((b) => b.slug === slug);
   }
-  return book || null;
+  return book2 || null;
 }
-function loadBookAnnotations(book, force = false) {
-  const { slug } = book;
+function loadBookAnnotations(book2, force = false) {
+  const { slug } = book2;
   if (loadingAnnos.has(slug)) return loadingAnnos.get(slug);
   if (!force && completeAnnoBooks.has(slug)) return Promise.resolve(true);
-  const loading = Promise.all([api.bookAnnotations(book), refreshUnread(slug)]).then(([annos]) => {
+  const loading = Promise.all([api.bookAnnotations(book2), refreshUnread(slug)]).then(([annos]) => {
     store.annos[slug] = annos;
     completeAnnoBooks.add(slug);
     return true;
@@ -481,21 +522,21 @@ function ribbonsOf(slug) {
   }
   return actors;
 }
-function isOurs(book) {
-  return !!book.author;
+function isOurs(book2) {
+  return !!book2.author;
 }
-function bookStatus(book) {
-  const lib = store.library[book.slug];
+function bookStatus(book2) {
+  const lib = store.library[book2.slug];
   if (lib === "finished") return "finished";
-  if (lib === "reading" || store.progress[book.slug]) return "reading";
+  if (lib === "reading" || store.progress[book2.slug]) return "reading";
   return "unread";
 }
-function serialTag(book) {
-  if (!isOurs(book)) return null;
-  const actor = authorActor(book);
+function serialTag(book2) {
+  if (!isOurs(book2)) return null;
+  const actor = authorActor(book2);
   for (const topic of store.topics) {
     const claim = actor && topic.claims && topic.claims[actor];
-    if (claim && claim.title === book.title && claim.status === "completed") return "完结";
+    if (claim && claim.title === book2.title && claim.status === "completed") return "完结";
   }
   return "连载";
 }
@@ -505,20 +546,20 @@ function seenChapters(raw) {
   const last = p && Number.isInteger(p.ch) ? Math.min(p.ch, 4999) : -1;
   return Array.from({ length: last + 1 }, (_, i) => i);
 }
-function progressOf(book) {
-  const raw = store.progress[book.slug];
+function progressOf(book2) {
+  const raw = store.progress[book2.slug];
   const p = raw && (raw.furthest || raw);
-  const total = book.chapters.length;
+  const total = book2.chapters.length;
   if (!p || !(p.ch < total)) return { ch: 0, total, ratio: 0, started: false, seen: [] };
   return { ch: p.ch, total, ratio: Math.min(1, (p.ch + 1) / total), started: true, seen: seenChapters(raw) };
 }
-function resumeOf(book) {
-  const raw = store.progress[book.slug];
+function resumeOf(book2) {
+  const raw = store.progress[book2.slug];
   const p = raw && (raw.resume || raw);
-  return p && p.ch < book.chapters.length ? p.ch : null;
+  return p && p.ch < book2.chapters.length ? p.ch : null;
 }
-function newChapterDot(book) {
-  return isOurs(book) && hasNewChapter(book.slug, book.chapters.length);
+function newChapterDot(book2) {
+  return isOurs(book2) && hasNewChapter(book2.slug, book2.chapters.length);
 }
 var YEAR_FMT = new Intl.DateTimeFormat("en", { timeZone: "Asia/Taipei", year: "numeric" });
 function dayText(raw, now) {
@@ -530,16 +571,16 @@ function dayText(raw, now) {
   if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) return "";
   return year === Number(YEAR_FMT.format(now)) ? `${month}/${day}` : `${year}/${month}/${day}`;
 }
-function slotOf(book, field, i) {
-  return book && Array.isArray(book[field]) ? book[field][i] : null;
+function slotOf(book2, field, i) {
+  return book2 && Array.isArray(book2[field]) ? book2[field][i] : null;
 }
-function chapterDay(book, i, now = /* @__PURE__ */ new Date()) {
-  return dayText(slotOf(book, "chapter_dates", i), now);
+function chapterDay(book2, i, now = /* @__PURE__ */ new Date()) {
+  return dayText(slotOf(book2, "chapter_dates", i), now);
 }
-function chapterDateLabel(book, i, now = /* @__PURE__ */ new Date()) {
-  const told = dayText(slotOf(book, "chapter_told_dates", i), now);
+function chapterDateLabel(book2, i, now = /* @__PURE__ */ new Date()) {
+  const told = dayText(slotOf(book2, "chapter_told_dates", i), now);
   if (told) return `讲于 ${told}`;
-  const shelved = chapterDay(book, i, now);
+  const shelved = chapterDay(book2, i, now);
   return shelved ? `上架于 ${shelved}` : "";
 }
 function counts(slug) {
@@ -550,298 +591,204 @@ function counts(slug) {
     unread: bookUnread(slug).length
   };
 }
-function lastReadAt(book) {
-  const p = store.progress[book.slug];
+function lastReadAt(book2) {
+  const p = store.progress[book2.slug];
   if (p && Number(p.ts) > 0) return Number(p.ts) * 1e3;
-  return lastOpenedLocal(book.slug);
+  return lastOpenedLocal(book2.slug);
 }
 
 // app/web/js/covers.js?v=v1
+var KEY = "nook_v2_covers";
+var MAX_RECORDS = 400;
 var resolved = /* @__PURE__ */ new Map();
 var pending = /* @__PURE__ */ new Map();
+var book = null;
+function coverURL(slug) {
+  return assetURL(`covers/${encodeURIComponent(slug)}/cover.png`);
+}
+function readBook() {
+  if (book) return book;
+  book = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) if (v === 0 || v === 1) book[k] = v;
+    }
+  } catch (e) {
+  }
+  return book;
+}
+function remember(url, has) {
+  const map = readBook();
+  delete map[url];
+  map[url] = has ? 1 : 0;
+  const keys = Object.keys(map);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RECORDS))) delete map[k];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function coverRecord(slug) {
+  const v = readBook()[coverURL(slug)];
+  return v === 0 || v === 1 ? v : null;
+}
 function probe(url) {
   return new Promise((res) => {
     const img = new Image();
     img.fetchPriority = "low";
-    img.onload = () => res(img);
-    img.onerror = () => res(null);
+    img.onload = () => res("ok");
+    img.onerror = () => {
+      fetch(url, { credentials: "same-origin", cache: "no-store" }).then((r) => res(r.status === 404 || r.status === 410 ? "none" : "unknown")).catch(() => res("unknown"));
+    };
     img.src = url;
   });
 }
 function coverOf(slug) {
   if (resolved.has(slug)) return Promise.resolve(resolved.get(slug));
   if (pending.has(slug)) return pending.get(slug);
-  const url = assetURL(`covers/${encodeURIComponent(slug)}/cover.png`);
-  const p = probe(url).then((image) => {
-    const art = { cover: image ? url : null, image };
-    resolved.set(slug, art);
+  const url = coverURL(slug);
+  const p = probe(url).then((result) => {
     pending.delete(slug);
+    if (result === "unknown") return { cover: null, known: false };
+    const art = { cover: result === "ok" ? url : null, known: true };
+    resolved.set(slug, art);
+    remember(url, result === "ok");
     return art;
   });
   pending.set(slug, p);
   return p;
 }
 function coverSync(slug) {
-  return resolved.get(slug) || { cover: null, image: null };
+  if (resolved.has(slug)) return resolved.get(slug);
+  const rec = coverRecord(slug);
+  if (rec === 1) return { cover: coverURL(slug), known: true };
+  if (rec === 0) return { cover: null, known: true };
+  return { cover: null, known: false };
 }
-
-// app/web/js/spinecolor.js?v=v1
-var KEY = "nook_v2_spinecolor";
-var mem = /* @__PURE__ */ new Map();
-function readCache() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) || "{}");
-  } catch (e) {
-    return {};
-  }
-}
-function writeCache(map) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(map));
-  } catch (e) {
-  }
-}
-function rgbToHsl(r, g, b) {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min, s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, s, l];
-}
-function pickColor(img) {
-  const W = 64, H = 96;
-  const cv = document.createElement("canvas");
-  cv.width = W;
-  cv.height = H;
-  const cx = cv.getContext("2d", { willReadFrequently: true });
-  cx.drawImage(img, 0, 0, W, H);
-  let data;
-  try {
-    data = cx.getImageData(0, 0, W, H).data;
-  } catch (e) {
-    return null;
-  }
-  const buckets = /* @__PURE__ */ new Map();
-  const hues = /* @__PURE__ */ new Map();
-  const add = (map, key, r, g, b) => {
-    const k = map.get(key) || { n: 0, r: 0, g: 0, b: 0 };
-    k.n++;
-    k.r += r;
-    k.g += g;
-    k.b += b;
-    map.set(key, k);
-  };
-  for (let i = 0; i < data.length; i += 4) {
-    const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
-    if (a < 128) continue;
-    const [h2, , l3] = rgbToHsl(r, g, b);
-    const mx = Math.max(r, g, b), sv = mx ? (mx - Math.min(r, g, b)) / mx : 0;
-    if (l3 > 0.85 && sv < 0.2) continue;
-    add(buckets, r >> 5 << 6 | g >> 5 << 3 | b >> 5, r, g, b);
-    if (sv >= 0.25 && l3 > 0.15 && l3 < 0.85) add(hues, Math.floor(h2 / 30) % 12, r, g, b);
-  }
-  const biggest = (map) => {
-    let best2 = null;
-    for (const k of map.values()) if (!best2 || k.n > best2.n) best2 = k;
-    return best2;
-  };
-  let best = biggest(hues);
-  if (!best || best.n < 12) best = biggest(buckets);
-  if (!best || best.n < 8) return null;
-  const [h, s, l] = rgbToHsl(best.r / best.n, best.g / best.n, best.b / best.n);
-  const s2 = s * 0.5, l2 = Math.min(0.75, Math.max(0.6, l));
-  return `hsl(${Math.round(h)}, ${Math.round(s2 * 100)}%, ${Math.round(l2 * 100)}%)`;
-}
-function dominantColor(url, precomputed = null, image = null) {
-  if (precomputed) return Promise.resolve(precomputed);
-  if (mem.has(url)) return mem.get(url);
-  const cached = readCache();
-  if (url in cached) {
-    const p2 = Promise.resolve(cached[url]);
-    mem.set(url, p2);
-    return p2;
-  }
-  const p = new Promise((res) => {
-    const use = (img2) => {
-      const c = pickColor(img2);
-      const map = readCache();
-      map[url] = c;
-      writeCache(map);
-      res(c);
-    };
-    if (image) {
-      use(image);
-      return;
-    }
-    const img = new Image();
-    img.onload = () => use(img);
-    img.onerror = () => res(null);
-    img.src = url;
-  });
-  mem.set(url, p);
-  return p;
+function coverProbed(slug) {
+  return resolved.has(slug);
 }
 
 // app/web/js/shelf.js?v=v1
 var COVER_CONCURRENCY = 3;
-function ribbonHtml(actors) {
-  return actors.map((a, i) => `<span class="ribbon" style="left:${6 + i * 9}px;background:${person(a).color}"></span>`).join("");
-}
-function spineHtml(book) {
-  const status = bookStatus(book);
-  const ribbons = ribbonsOf(book.slug);
-  const tag = serialTag(book);
-  const face = status === "reading";
-  const art = coverSync(book.slug);
-  const img = face ? art.cover : null;
-  const cls = ["spine", face ? "face" : "", ribbons.length ? "has-ribbon" : "", img ? "has-img" : ""].filter(Boolean).join(" ");
-  const href = `#/book/${encodeURIComponent(book.slug)}`;
-  const by = face && book.author ? `<small class="by">${esc(book.author)}</small>` : "";
-  let inner = ribbonHtml(ribbons) + (img ? `<i class="art" style="background-image:url('${img}')"></i>` : "") + (face ? `<span class="body"><span class="title">${esc(book.title)}</span>${by}</span>` : `<span class="title">${esc(book.title)}</span>`);
-  if (face && tag) inner += `<span class="tag">${tag}</span>`;
-  if (newChapterDot(book)) inner += `<span class="newdot" title="有新章"></span>`;
-  const title = `${book.title}${book.author ? " · " + book.author + " 著" : ""}${tag ? " · " + tag : ""}`;
-  return `<span class="slot"><a class="${cls}" style="--n:${book.chapters.length}" href="${href}" title="${esc(title)}" data-slug="${esc(book.slug)}">${inner}</a></span>`;
-}
-function groupHtml(name, books) {
-  const body = books.length ? `<div class="shelf">${books.map(spineHtml).join("")}</div>` : `<div class="shelf empty">这一格还空着</div>`;
-  return `<section class="group"><div class="shelf-name"><span class="label">${name}</span><span class="label">${books.length}</span></div><div class="case">${body}</div></section>`;
+function linenOf() {
+  return "linen-plain";
 }
 function legendHtml2() {
   const keys = [...Object.keys(PEOPLE).filter((k) => k !== "user"), "user"];
   const items = keys.map((k) => `<span><i style="background:${PEOPLE[k].color}"></i>${esc(PEOPLE[k].name)}</span>`).join("");
   return `<div class="legend"><span>书签 = 有人找你：</span>${items}</div>`;
 }
-function fitTitles(root2) {
-  const min = window.matchMedia("(min-width: 900px)").matches ? 11 : 10;
-  root2.querySelectorAll(".spine:not(.face)").forEach((sp) => {
-    const t = sp.querySelector(".title");
-    if (!t) return;
-    t.classList.remove("two-col");
-    t.style.cssText = "";
-    sp.style.height = "";
-    const padTop = parseFloat(getComputedStyle(sp).paddingTop);
-    const avail = () => sp.clientHeight - padTop - 6;
-    let size = parseFloat(getComputedStyle(t).fontSize);
-    while (t.scrollHeight > avail() && size > min) {
-      size = Math.max(min, size - 0.5);
-      t.style.fontSize = `${size}px`;
-    }
-    if (t.scrollHeight <= avail()) return;
-    t.classList.add("two-col");
-    t.style.maxHeight = `${avail()}px`;
-    const fitsTwo = () => t.getBoundingClientRect().width <= sp.clientWidth - 2 && t.scrollHeight <= avail() + 1;
-    if (fitsTwo()) return;
-    const advance = size * 1.3;
-    const twoColWide = size * 1.35 * 2 + 2 <= sp.clientWidth - 2;
-    if (!twoColWide) {
-      t.classList.remove("two-col");
-      t.style.maxHeight = "";
-    }
-    const cols = twoColWide ? 2 : 1;
-    const needed = Math.ceil(Math.ceil(t.textContent.length / cols) * advance) + padTop + 8;
-    const cap = parseFloat(getComputedStyle(sp.closest(".shelf")).getPropertyValue("--shelf-h")) || needed;
-    sp.style.height = `${Math.min(cap, Math.max(sp.clientHeight, needed))}px`;
-    if (twoColWide) t.style.maxHeight = `${avail()}px`;
-  });
+function ribbonsHtml(actors) {
+  if (!actors.length) return "";
+  return `<div class="ribbons">${actors.map((a) => `<i class="ribbon" style="background:${person(a).color}"></i>`).join("")}</div>`;
 }
-function fitFaceTitles(root2) {
-  const min = window.matchMedia("(min-width: 900px)").matches ? 16 : 14;
-  root2.querySelectorAll(".spine.face .title").forEach((t) => {
-    t.style.cssText = "white-space:nowrap";
-    let size = parseFloat(getComputedStyle(t).fontSize);
-    const width = () => t.parentElement.clientWidth;
-    while (t.scrollWidth > width() && size > min) {
-      size = Math.max(min, size - 0.5);
-      t.style.fontSize = `${size}px`;
-    }
-    if (t.scrollWidth > width()) t.style.whiteSpace = "";
-    while (t.scrollWidth > width() && size > 11) {
-      size = Math.max(11, size - 0.5);
-      t.style.fontSize = `${size}px`;
-    }
-  });
+function imgLayerHtml(book2, art, extra = "") {
+  const tag = serialTag(book2);
+  return `<div class="cover-inner paper-grain is-img${extra}">${tag ? `<span class="cover-tag">${tag}</span>` : ""}<div class="cover-top"><div class="cover-title">${esc(book2.title)}</div>${book2.author ? `<div class="cover-author">${esc(book2.author)}</div>` : ""}</div><div class="cover-art" style="background-image:url('${art.cover}')"></div></div>`;
 }
-var TITLE_ZONE = 0.45;
-function fitCoverArt(root2) {
-  root2.querySelectorAll(".spine.face").forEach((sp) => {
-    const body = sp.querySelector(".body");
-    if (!body) return;
-    body.style.height = "";
-    const top = body.getBoundingClientRect().top - sp.getBoundingClientRect().top;
-    const zone = Math.round(sp.clientHeight * TITLE_ZONE - top);
-    const t = body.querySelector(".title");
-    let size = t ? parseFloat(getComputedStyle(t).fontSize) : 0;
-    while (t && body.scrollHeight > zone && size > 10) {
-      size = Math.max(10, size - 0.5);
-      t.style.fontSize = `${size}px`;
-    }
-    body.style.height = `${zone}px`;
-    const art = sp.querySelector(".art");
-    if (!art) return;
-    const avail = Math.floor(sp.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) - 10;
-    if (avail >= 28) {
-      art.style.height = `${avail}px`;
-      art.style.display = "";
-    } else art.style.display = "none";
-  });
+function linenLayerHtml(book2) {
+  const tag = serialTag(book2);
+  return `<div class="cover-inner paper-grain is-linen">${tag ? `<span class="cover-tag">${tag}</span>` : ""}<div class="foil-block"><span class="foil-rule"></span><div class="foil-title">${esc(book2.title)}</div>${book2.author ? `<div class="foil-author">${esc(book2.author)}</div>` : ""}</div><div class="foil-foot">${book2.chapters.length} 章</div></div>`;
 }
-var resizeTimer = 0;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    fitTitles(document);
-    fitFaceTitles(document);
-    fitCoverArt(document);
-  }, 150);
-});
-function tintSpines(root2) {
-  root2.querySelectorAll(".spine:not(.face)[data-slug]").forEach((sp) => {
-    const { cover, image } = coverSync(sp.dataset.slug);
-    if (!cover) return;
-    dominantColor(cover, null, image).then((c) => {
-      if (c) {
-        sp.style.setProperty("--tint", c);
-        sp.classList.add("tinted");
-      }
-    });
-  });
+function coverHtml(book2, art) {
+  const cls = art.cover ? "cover" : `cover no-img ${linenOf(book2)}`;
+  return `<div class="${cls}" data-cover="${esc(book2.slug)}">${ribbonsHtml(ribbonsOf(book2.slug))}${art.cover ? imgLayerHtml(book2, art) : linenLayerHtml(book2)}</div>`;
 }
-function fillCovers(root2, isCurrent = () => true) {
-  const spines = [...root2.querySelectorAll(".spine[data-slug]")].sort((a, b) => Number(b.classList.contains("face")) - Number(a.classList.contains("face")));
-  const attached = (sp) => isCurrent() && sp.isConnected && root2.contains(sp);
+function footHtml(book2) {
+  const p = progressOf(book2);
+  let text;
+  if (bookStatus(book2) === "finished") text = `读完了<span class="lg"> · 共 ${p.total} 章</span>`;
+  else if (p.started) text = `<span class="lg">读到 </span>${p.ch + 1}/${p.total}<span class="lg"> </span>章`;
+  else text = `共 ${p.total} 章`;
+  return `<div class="book-foot"><span class="prog">${text}</span>${newChapterDot(book2) ? `<span class="badge-new">新章</span>` : ""}</div>`;
+}
+function bookHtml(book2) {
+  const tag = serialTag(book2);
+  const title = `${book2.title}${book2.author ? " · " + book2.author + " 著" : ""}${tag ? " · " + tag : ""}`;
+  return `<a class="book" href="#/book/${encodeURIComponent(book2.slug)}" title="${esc(title)}" aria-label="${esc(title)}" data-slug="${esc(book2.slug)}">${coverHtml(book2, coverSync(book2.slug))}${footHtml(book2)}</a>`;
+}
+function groupHtml(name, books) {
+  const body = books.length ? `<div class="shelf-grid">${books.map(bookHtml).join("")}</div>` : `<div class="shelf-empty">这一格还空着</div>`;
+  return `<section class="shelf-sec"><div class="sec-bar"><span class="sec-title">${name}</span><span class="sec-count">${books.length} 本</span></div>${body}</section>`;
+}
+function readingNow(books = store.books) {
+  return books.filter((b) => bookStatus(b) === "reading" && (store.progress[b.slug] || lastReadAt(b) > 0)).sort((a, b) => lastReadAt(b) - lastReadAt(a));
+}
+function resumeTarget(book2) {
+  const p = progressOf(book2);
+  const r = resumeOf(book2);
+  return { ch: r !== null ? r : p.started ? p.ch : 0, p };
+}
+function thumbHtml(book2, art) {
+  const cls = art.cover ? "now-thumb has-img" : `now-thumb no-img ${linenOf(book2)}`;
+  return `<div class="${cls}" data-thumb="${esc(book2.slug)}">${art.cover ? `<div class="art" style="background-image:url('${art.cover}')"></div>` : ""}</div>`;
+}
+function nowCardHtml(book2) {
+  const { ch, p } = resumeTarget(book2);
+  const pct = p.started ? Math.round(p.ratio * 100) : 0;
+  const who = book2.author ? `${esc(book2.author)} 著` : "导入的书";
+  const where = p.started ? `读到第 ${p.ch + 1} / ${p.total} 章` : `共 ${p.total} 章`;
+  return `<a class="now-card paper-grain" href="#/read/${encodeURIComponent(book2.slug)}/${ch}" data-resume="${esc(book2.slug)}" data-ch="${ch}">
+    ${thumbHtml(book2, coverSync(book2.slug))}
+    <div class="now-info">
+      <div class="now-top-line"><span class="now-title">${esc(book2.title)}</span>${newChapterDot(book2) ? `<span class="badge-new">新章</span>` : ""}</div>
+      <div class="now-meta">${who}　·　${where}</div>
+      <div class="now-prog"><i style="width:${pct}%"></i></div>
+    </div>
+    <span class="now-go">继续读 →</span></a>`;
+}
+function mobileResumeHtml(book2) {
+  const { ch, p } = resumeTarget(book2);
+  const chip = newChapterDot(book2) ? "新章" : "在读";
+  return `<a class="mobile-resume paper-grain" href="#/read/${encodeURIComponent(book2.slug)}/${ch}" data-resume="${esc(book2.slug)}" data-ch="${ch}">
+    <span class="mr-left"><span class="badge-new">${chip}</span><span class="mr-t">${esc(book2.title)}</span>${p.started ? `<span class="mr-ch">第 ${p.ch + 1}/${p.total} 章</span>` : ""}</span><span class="mr-go">续读 →</span></a>`;
+}
+function resumeHtml(reading) {
+  if (!reading.length) return "";
+  return `<div class="desk-now">${reading.slice(0, 2).map(nowCardHtml).join("")}</div>${mobileResumeHtml(reading[0])}`;
+}
+function fadeInLayer(el, layerHtml, finalClass) {
+  const under = [...el.children].filter((c) => !c.classList.contains("ribbons"));
+  el.insertAdjacentHTML("beforeend", layerHtml);
+  const layer = el.lastElementChild;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    under.forEach((c) => c.remove());
+    layer.classList.remove("fade-layer", "fade-in");
+    el.className = finalClass;
+  };
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    finish();
+    return;
+  }
+  layer.addEventListener("transitionend", finish, { once: true });
+  setTimeout(finish, 450);
+  requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("fade-in")));
+}
+function fillCovers(root2, books, isCurrent = () => true) {
+  const bySlug = new Map(books.map((b) => [b.slug, b]));
+  const slots = [...root2.querySelectorAll("[data-cover], [data-thumb]")];
+  const slugs = [...new Set(slots.map((el) => el.dataset.cover || el.dataset.thumb))].filter((slug) => bySlug.has(slug) && !coverProbed(slug));
+  const attached = (el) => isCurrent() && el.isConnected && root2.contains(el);
   let index = 0;
   async function fillNext() {
-    while (index < spines.length && isCurrent()) {
-      const sp = spines[index++];
-      const slug = sp.dataset.slug;
-      if (!attached(sp) || coverSync(slug).cover) continue;
+    while (index < slugs.length && isCurrent()) {
+      const slug = slugs[index++];
       const art = await coverOf(slug).catch(() => null);
-      if (!art?.cover || !attached(sp)) continue;
-      if (sp.classList.contains("face")) {
-        if (sp.querySelector(".art")) continue;
-        const el = document.createElement("i");
-        el.className = "art";
-        el.style.backgroundImage = `url('${art.cover}')`;
-        const body = sp.querySelector(".body");
-        if (body) sp.insertBefore(el, body);
-        else sp.appendChild(el);
-        sp.classList.add("has-img");
-        fitCoverArt(sp.parentElement);
-      } else {
-        dominantColor(art.cover, null, art.image).then((c) => {
-          if (c && attached(sp)) {
-            sp.style.setProperty("--tint", c);
-            sp.classList.add("tinted");
-          }
-        });
+      if (!art || !art.cover || !isCurrent()) continue;
+      const book2 = bySlug.get(slug);
+      for (const el of slots) {
+        if (!attached(el) || !el.classList.contains("no-img")) continue;
+        if (el.dataset.cover === slug) fadeInLayer(el, imgLayerHtml(book2, art, " fade-layer"), "cover");
+        else if (el.dataset.thumb === slug) fadeInLayer(el, `<div class="art fade-layer" style="background-image:url('${art.cover}')"></div>`, "now-thumb has-img");
       }
     }
   }
-  for (let i = 0; i < Math.min(spines.length, COVER_CONCURRENCY); i++) void fillNext();
+  for (let i = 0; i < Math.min(slugs.length, COVER_CONCURRENCY); i++) void fillNext();
 }
 async function renderShelf(root2, isCurrent = () => true) {
   root2.innerHTML = `<div class="loading label">整理书架中…</div>`;
@@ -857,32 +804,22 @@ async function renderShelf(root2, isCurrent = () => true) {
   const unread = store.books.reduce((n, b) => n + (state.books[b.slug]?.count || 0), 0);
   const unreadLabel = state.source === "api" ? `你有 <b>${unread}</b> 条待看` : "待看汇总暂不可用";
   root2.innerHTML = `
-    <div class="shelf-page">
+    <div class="page-wide shelf-page">
       <div class="page-head">
-        <div><div class="label">${esc(SITE.name)}</div><h1>书架</h1>
-          <div class="sub">${serial} 本在连载　·　${unreadLabel}</div></div>
-        <div class="legend-desk">${legendHtml2()}</div>
+        <div><h1>书架</h1><div class="sub">${serial} 本在连载　·　${unreadLabel}</div></div>
+        ${legendHtml2()}
       </div>
+      ${resumeHtml(readingNow())}
       ${groupHtml("我们写的", ours)}
       ${groupHtml("导入的书", imported)}
-      <div class="shelf-foot"><div class="legend-mobile">${legendHtml2()}</div>${store.books.length ? "" : `<span class="label">书架还空着，去旧版页面传一本 txt</span>`}</div>
+      ${store.books.length ? "" : `<div class="shelf-foot">书架还空着，去<a href="#/upload">添书</a>传一本 txt。</div>`}
     </div>`;
-  tintSpines(root2);
-  const fitAll = () => {
-    fitTitles(root2);
-    fitFaceTitles(root2);
-    fitCoverArt(root2);
-  };
-  fitAll();
-  fillCovers(root2, isCurrent);
-  if (document.fonts?.ready) document.fonts.ready.then(() => {
-    if (isCurrent()) fitAll();
-  });
+  fillCovers(root2, store.books, isCurrent);
 }
 
 // app/web/js/book.js?v=v1
-function dayTag(book, i) {
-  const day = chapterDateLabel(book, i);
+function dayTag(book2, i) {
+  const day = chapterDateLabel(book2, i);
   return day ? `<span class="d">${esc(day)}</span>` : "";
 }
 function unreadByChapter(slug) {
@@ -890,49 +827,73 @@ function unreadByChapter(slug) {
   for (const u of bookUnread(slug)) map[u.ch] = (map[u.ch] || 0) + 1;
   return map;
 }
+function tocRight(i, { byCh, prog, opened, newFrom }) {
+  if (byCh[i]) return `<span class="badge-new">${byCh[i]} 条给你</span>`;
+  if (newFrom !== null && i >= newFrom && !opened.has(i)) return `<span class="badge-new">新章</span>`;
+  if (prog.started && i === prog.ch) return `<span class="r">读到这里</span>`;
+  if (prog.started && opened.has(i)) return `<span class="r">读过</span>`;
+  return "";
+}
 async function renderBook(root2, slug, isCurrent = () => true) {
   root2.innerHTML = `<div class="loading label">翻开中…</div>`;
-  const book = await findBook(slug);
+  const book2 = await findBook(slug);
   if (!isCurrent()) return;
-  if (!book) {
+  if (!book2) {
     root2.innerHTML = `<div class="err">没找到这本书。<a href="#/">← 回书架</a></div>`;
     return;
   }
-  markChaptersSeen(slug, book.chapters.length);
+  const total = book2.chapters.length;
+  const before = seenChapterCount(slug);
+  markChaptersSeen(slug, total);
+  const newFrom = before !== null && total > before ? before : null;
   const art = coverSync(slug);
-  if (book.chapters.length) api.chapter(slug, 0).then((first) => {
+  if (total) api.chapter(slug, 0).then((first) => {
     if (!isCurrent()) return;
     const lines = String(first.text || "").split("\n").map((s) => s.trim()).filter(Boolean);
     const line = lines.find((s) => s.length >= 8 && !/[：:]$/.test(s)) || lines[0] || "";
-    const tagline = root2.querySelector(".tagline");
+    const tagline = root2.querySelector(".book-hero-quote");
+    if (!tagline) return;
     tagline.textContent = line.length > 48 ? line.slice(0, 48) + "…" : line;
     tagline.hidden = !line;
   }).catch(() => {
   });
-  const prog = progressOf(book);
-  const tag = serialTag(book);
-  const status = bookStatus(book);
-  const who = book.author ? `${esc(book.author)} 著` : "导入的书";
-  const statusText = tag ? tag === "连载" ? "连载中" : "已完结" : status === "finished" ? "读完了" : `${book.chapters.length} 章`;
-  const updated = book.updated || book.created || "";
-  const opened = new Set(prog.seen);
-  const toc = (byCh) => book.chapters.map((title, i) => {
-    const right = byCh[i] ? `<span class="pill owner">${byCh[i]} 条给你</span>` : prog.started && i !== prog.ch && opened.has(i) ? `<span class="r">读过</span>` : prog.started && i === prog.ch ? `<span class="r">读到这里</span>` : "";
-    return `<li class="${prog.started && i === prog.ch ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(title)}${dayTag(book, i)}</span>${right}</li>`;
+  const prog = progressOf(book2);
+  const tag = serialTag(book2);
+  const status = bookStatus(book2);
+  const subParts = [
+    book2.author ? `${esc(book2.author)} 著` : "导入的书",
+    tag ? tag === "连载" ? "连载中" : "已完结" : status === "finished" ? "读完了" : "",
+    `共 ${total} 章`
+  ].filter(Boolean);
+  const updated = book2.updated || book2.created || "";
+  const ctx3 = { prog, opened: new Set(prog.seen), newFrom, byCh: {} };
+  const toc = () => book2.chapters.map((title, i) => {
+    const cur = prog.started && i === prog.ch;
+    return `<li class="${cur ? "cur" : ""}" data-ch="${i}"><span class="tl"><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(title)}${dayTag(book2, i)}</span>${tocRight(i, ctx3)}</li>`;
   }).join("");
-  const resume = resumeOf(book);
+  ctx3.byCh = unreadByChapter(slug);
+  const resume = resumeOf(book2);
   const nextCh = resume !== null ? resume : prog.started ? prog.ch : 0;
   root2.innerHTML = `
-    <div class="book-page">
-      <a class="back" href="#/">← 书架</a>
-      <div class="hero${art.cover ? " has-img" : ""}"><div class="bgart"${art.cover ? ` style="background-image:url('${art.cover}')"` : ""}></div>
-        <div class="label">${who}　·　${statusText}</div>
-        <div><h1>${esc(book.title)}</h1><div class="tagline" hidden></div></div>
+    <div class="page-wide book-page">
+      <div class="book-layout">
+        <aside class="book-left">
+          <section class="book-hero paper-grain${art.cover ? " has-img" : ""}">
+            <div class="bgart"${art.cover ? ` style="background-image:url('${art.cover}')"` : ""}></div><div class="bgfade"></div>
+            <div class="book-hero-body">
+              <h1>${esc(book2.title)}</h1>
+              <div class="sub">${subParts.join("　·　")}</div>
+              <div class="book-hero-quote" hidden></div>
+              <div class="book-hero-stats">${updated ? `<span>更新：${esc(updated)}</span>` : ""}</div>
+              <button type="button" class="btn-primary" id="cont">${prog.started ? "继续读" : "开始读"}　${esc(chapterLabel(nextCh))}</button>
+            </div>
+          </section>
+        </aside>
+        <section class="toc-panel">
+          <div class="toc-panel-head"><span class="t">章节目录</span><span class="c">${prog.started ? `读到第 ${prog.ch + 1} / ${total} 章` : `共 ${total} 章`}</span></div>
+          <ul class="toc toc-list" id="toc">${toc()}</ul>
+        </section>
       </div>
-      <div class="meta-row">${updated ? `<span>更新：${esc(updated)}</span>` : ""}</div>
-      <div class="hr"></div>
-      <ul class="toc" id="toc">${toc(unreadByChapter(slug))}</ul>
-      <button class="btn" id="cont">${prog.started ? "继续读" : "开始读"}　${esc(chapterLabel(nextCh))}</button>
     </div>`;
   const go = (ch) => {
     location.hash = `#/read/${encodeURIComponent(slug)}/${ch}`;
@@ -942,19 +903,22 @@ async function renderBook(root2, slug, isCurrent = () => true) {
     const li = e.target.closest("li[data-ch]");
     if (li) go(Number(li.dataset.ch));
   });
-  loadBookAnnotations(book, true).then((loaded) => {
+  loadBookAnnotations(book2, true).then((loaded) => {
     if (!loaded || !isCurrent()) return;
     const c = counts(slug);
-    root2.querySelector(".meta-row").insertAdjacentHTML(
+    root2.querySelector(".book-hero-stats").insertAdjacentHTML(
       "beforeend",
-      `<span>划线 ${c.highlight}</span><span>想法 ${c.thought}</span>${c.unread ? `<span style="color:var(--owner)">给你的 ${c.unread}</span>` : ""}`
+      `<span>划线 ${c.highlight}</span><span>想法 ${c.thought}</span>${c.unread ? `<span class="hl-owner">给你的 ${c.unread}</span>` : ""}`
     );
-    root2.querySelector("#toc").innerHTML = toc(unreadByChapter(slug));
+    ctx3.byCh = unreadByChapter(slug);
+    root2.querySelector("#toc").innerHTML = toc();
   });
-  if (!art.cover) coverOf(slug).then(({ cover }) => {
+  if (!art.known) coverOf(slug).then(({ cover }) => {
     if (!cover || !isCurrent()) return;
-    root2.querySelector(".bgart").style.backgroundImage = `url('${cover}')`;
-    root2.querySelector(".hero").classList.add("has-img");
+    const hero = root2.querySelector(".book-hero");
+    if (!hero) return;
+    hero.querySelector(".bgart").style.backgroundImage = `url('${cover}')`;
+    hero.classList.add("has-img");
   });
 }
 
@@ -1176,7 +1140,7 @@ async function openCompose(opts) {
 
 // app/web/js/settings.js?v=v1
 var KEY2 = "nook_v2_settings";
-var DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", flipSound: "on" };
+var DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", defaultTheme: "day", flipSound: "on" };
 var SECTIONS = [
   {
     id: "fontSize",
@@ -1191,8 +1155,15 @@ var SECTIONS = [
     options: [["default", "默认"], ["paper", "纸书"]]
   },
   {
+    id: "defaultTheme",
+    label: "明暗",
+    type: "choice",
+    onlyWhen: { pageStyle: "default" },
+    options: [["day", "日间"], ["night", "夜间"]]
+  },
+  {
     id: "paperTheme",
-    label: "纸书明暗",
+    label: "明暗",
     type: "choice",
     onlyWhen: { pageStyle: "paper" },
     options: [["day", "日间"], ["night", "夜间"]]
@@ -1225,9 +1196,16 @@ function setSetting(id, value) {
   }
   return next;
 }
+function themeOf(settings = getSettings()) {
+  const paper = settings.pageStyle === "paper";
+  const night = (paper ? settings.paperTheme : settings.defaultTheme) === "night";
+  return `${paper ? "paper" : "default"}-${night ? "night" : "day"}`;
+}
+var THEME_LABELS = { "default-day": "默认 · 日间", "default-night": "默认 · 夜间", "paper-day": "纸书 · 日间", "paper-night": "纸书 · 夜间" };
 function apply(settings = getSettings()) {
   const ds = document.documentElement.dataset;
   ds.fontSize = settings.fontSize || "m";
+  ds.theme = themeOf(settings);
   if (settings.pageStyle === "paper") {
     ds.pageStyle = "paper";
     ds.paperTheme = settings.paperTheme === "night" ? "night" : "day";
@@ -2507,7 +2485,7 @@ function drawSpreadCurl(els, dir, SP_W, SP_H, fx, fy, startY, night) {
 function createNeighborStore({ slug, chapterCount, loadChapter, headRightOf, isAlive }) {
   const slots = { next: null, prev: null };
   const dataCache = /* @__PURE__ */ new Map();
-  function remember(ch, data) {
+  function remember2(ch, data) {
     dataCache.set(ch, Promise.resolve(data));
   }
   function getChapterData(ch) {
@@ -2643,7 +2621,7 @@ function createNeighborStore({ slug, chapterCount, loadChapter, headRightOf, isA
     }
     return nb;
   }
-  return { remember, ensure, ready, isCurrent, adopt, drop };
+  return { remember: remember2, ensure, ready, isCurrent, adopt, drop };
 }
 
 // app/web/js/paper-marks.js?v=v1
@@ -2724,7 +2702,7 @@ function mountPaperReader({
   root: root2,
   slug,
   ch,
-  book,
+  book: book2,
   paras,
   figs,
   mediaP,
@@ -2776,18 +2754,18 @@ function mountPaperReader({
   armFlipSound();
   const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
   const isNight = () => getSettings().paperTheme === "night";
-  const headRightOf = (h, label) => h === book.title ? label : h;
+  const headRightOf = (h, label) => h === book2.title ? label : h;
   let rightHeadTitle = headRightOf(heading, chapLabel);
   const nbStore = createNeighborStore({
     slug,
-    chapterCount: book.chapters.length,
+    chapterCount: book2.chapters.length,
     loadChapter,
     headRightOf,
     isAlive: () => !disposed && !failed
   });
   nbStore.remember(ch, { paras, figs, media: null, mediaP, heading, chapLabel });
   const legend = `<span class="legend">${legendHtml()}</span>`;
-  const tocLis = book.chapters.map((t, i) => `<li class="${i === ch ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}</span>${chapterDateLabel(book, i) ? `<span class="d">${esc(chapterDateLabel(book, i))}</span>` : ""}</li>`).join("");
+  const tocLis = book2.chapters.map((t, i) => `<li class="${i === ch ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}</span>${chapterDateLabel(book2, i) ? `<span class="d">${esc(chapterDateLabel(book2, i))}</span>` : ""}</li>`).join("");
   function hudTabsHtml() {
     const annos = store.annos[slug]?.[ch]?.annos || [];
     const n = (k) => annos.filter((a) => annoKind(a) === k).length;
@@ -2823,7 +2801,7 @@ function mountPaperReader({
       <div class="paper-mobile-shell" id="paperMobile">
         <div class="paper-sheen"></div>
         <div class="paper-book" id="paperBook">
-          <div class="folio-head"><span id="mHeadL">${esc(book.title)}</span><span id="mHeadR">${esc(rightHeadTitle)}</span></div>
+          <div class="folio-head"><span id="mHeadL">${esc(book2.title)}</span><span id="mHeadR">${esc(rightHeadTitle)}</span></div>
           <div class="folio-line"></div>
           <div class="page-viewport" id="mViewport">
             <section class="book-page-sheet" id="mSheet"></section>
@@ -2857,8 +2835,8 @@ function mountPaperReader({
         <button type="button" class="desk-restore-btn" id="dBtnRestore" title="退出专注阅读（Esc）">✕ 退出专注</button>
         <aside class="desk-left">
           <a class="desk-back" href="#/">← 回书架</a>
-          <div class="desk-author">${book.author ? esc(book.author) + " 著" : "导入的书"}</div>
-          <div class="desk-book-title"><a href="#/book/${encodeURIComponent(slug)}">${esc(book.title)}</a></div>
+          <div class="desk-author">${book2.author ? esc(book2.author) + " 著" : "导入的书"}</div>
+          <div class="desk-book-title"><a href="#/book/${encodeURIComponent(slug)}">${esc(book2.title)}</a></div>
           <ul class="desk-toc" id="dToc">${tocLis}</ul>
           <div class="desk-stat">
             <span class="k">这一章</span>
@@ -2937,7 +2915,7 @@ function mountPaperReader({
   }
   function buildPageInnerHtml(pg, ghostPg, src = curSrc()) {
     if (!pg) {
-      const hasNext = src.ch + 1 < book.chapters.length;
+      const hasNext = src.ch + 1 < book2.chapters.length;
       return `<div class="paper-tail-blank"><div class="tail-orn">◇</div><div>本章完</div>${hasNext ? `<button type="button" class="tail-next" data-next-ch="1">前往下一章 →</button>` : ""}</div>`;
     }
     const openerSlot = pg.slots.find((s) => s.type === "opener");
@@ -2983,7 +2961,7 @@ function mountPaperReader({
     const ghostPg = ghostIdx >= 0 && ghostIdx < pgs.length ? pgs[ghostIdx] : null;
     const el = document.createElement("div");
     el.className = "sp-page";
-    const headHtml = side === "left" ? `<span>${esc(book.title)}</span><span></span>` : `<span></span><span>${esc(src.headR)}</span>`;
+    const headHtml = side === "left" ? `<span>${esc(book2.title)}</span><span></span>` : `<span></span><span>${esc(src.headR)}</span>`;
     const footText = pg ? `${pgIdx + 1} / ${totalLabel(src)}` : "";
     el.innerHTML = `
       <div class="sp-head">${headHtml}</div>
@@ -3013,13 +2991,13 @@ function mountPaperReader({
       dStatLine.innerHTML = `${rangeStr} · ${pct}%<br>划线 ${h} · 想法 ${annos.length - h}`;
       dHintText.textContent = `拖动书角或点两侧翻页 · ${rangeStr}`;
       dBtnPrev.disabled = curPageIdx === 0 && ch === 0;
-      dBtnNext.disabled = curPageIdx + 2 >= pages.length && ch + 1 >= book.chapters.length;
+      dBtnNext.disabled = curPageIdx + 2 >= pages.length && ch + 1 >= book2.chapters.length;
     } else {
       const lbl = `${curPageIdx + 1} / ${totalLabel()}`;
       mFoot.textContent = lbl;
       mHudInd.textContent = `第 ${lbl} 页`;
       mBtnPrev.disabled = curPageIdx === 0 && ch === 0;
-      mBtnNext.disabled = curPageIdx >= pages.length - 1 && ch + 1 >= book.chapters.length;
+      mBtnNext.disabled = curPageIdx >= pages.length - 1 && ch + 1 >= book2.chapters.length;
     }
   }
   function renderCurrentView(animate = false, commitProgress = true) {
@@ -3104,7 +3082,7 @@ function mountPaperReader({
     return false;
   }
   function stepNextChapter() {
-    if (ch + 1 < book.chapters.length) {
+    if (ch + 1 < book2.chapters.length) {
       playFlipSound2();
       goChapter2(ch + 1);
       return true;
@@ -3120,7 +3098,7 @@ function mountPaperReader({
       complete: paginationComplete,
       desktop: isDesktop(),
       ch,
-      chapterCount: book.chapters.length
+      chapterCount: book2.chapters.length
     });
     if (want.next) nbStore.ensure("next", ch, grid);
     if (want.prev) nbStore.ensure("prev", ch, grid);
@@ -3238,7 +3216,7 @@ function mountPaperReader({
     const ghostPg = pgIdx + 1 < pgs.length ? pgs[pgIdx + 1] : pgIdx > 0 ? pgs[pgIdx - 1] : null;
     const wrap = document.createElement("div");
     wrap.className = "paper-book";
-    wrap.innerHTML = `<div class="folio-head"><span>${esc(book.title)}</span><span>${esc(src.headR)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg, src)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel(src)}</span></div>`;
+    wrap.innerHTML = `<div class="folio-head"><span>${esc(book2.title)}</span><span>${esc(src.headR)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg, src)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel(src)}</span></div>`;
     return wrap;
   }
   function mountMobileCurl(topIdx, underIdx, topSrc = curSrc(), underSrc = curSrc()) {
@@ -3860,7 +3838,7 @@ function mountPaperReader({
       p: pend.p,
       o: pend.o,
       kind: b.dataset.kind,
-      book: { authorActor: authorActor(book) },
+      book: { authorActor: authorActor(book2) },
       onSaved: async () => {
         await reloadChapterAnnos(slug, annoCh);
         if (disposed || annoCh !== ch) return;
@@ -4067,10 +4045,10 @@ function mountPaperReader({
     }
   }
   window.addEventListener("keydown", onKeyDown);
-  let resizeTimer2 = 0;
+  let resizeTimer = 0;
   function scheduleRelayout() {
-    clearTimeout(resizeTimer2);
-    resizeTimer2 = setTimeout(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
       if (disposed || failed) return;
       const w = Math.round(paperRoot.clientWidth || window.innerWidth);
       const h = Math.round(paperRoot.clientHeight || window.innerHeight);
@@ -4127,7 +4105,7 @@ function mountPaperReader({
     disposed = true;
     paginateGen++;
     clearTimeout(selTimer);
-    clearTimeout(resizeTimer2);
+    clearTimeout(resizeTimer);
     unmountMobileCurl();
     unmountSpreadCurl();
     if (activePaginator) {
@@ -4221,8 +4199,8 @@ function textHtml() {
   if (!ctx2.paras.length) return `${figuresHtml(figs[0])}<p class="empty">（本章为空）</p>`;
   return figuresHtml(figs[0]) + ctx2.paras.map((p, i) => `<p data-pi="${i}">${deco(p, annos, i)}</p>${figuresHtml(figs[i + 1])}`).join("");
 }
-function tocHtml(book, cur) {
-  return `<ul class="toc">${book.chapters.map((t, i) => `<li class="${i === cur ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}${chapterDateLabel(book, i) ? `<span class="d">${esc(chapterDateLabel(book, i))}</span>` : ""}</span></li>`).join("")}</ul>`;
+function tocHtml(book2, cur) {
+  return `<ul class="toc">${book2.chapters.map((t, i) => `<li class="${i === cur ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}${chapterDateLabel(book2, i) ? `<span class="d">${esc(chapterDateLabel(book2, i))}</span>` : ""}</span></li>`).join("")}</ul>`;
 }
 function tabbarHtml() {
   const n = (k) => (store.annos[ctx2.slug]?.[ctx2.ch]?.annos || []).filter((a) => annoKind(a) === k).length;
@@ -4433,10 +4411,10 @@ function disposeReader() {
   document.body.classList.remove("in-paper-reader");
   delete document.documentElement.dataset.paperBoot;
 }
-function chapterMeta(book, ch) {
-  const rawTitle = String(book.chapters[ch] || "");
+function chapterMeta(book2, ch) {
+  const rawTitle = String(book2.chapters[ch] || "");
   const onlyNo = /^第\s*[0-9一二三四五六七八九十百]+\s*[章节部分回]\s*$/.test(rawTitle.trim());
-  return { heading: rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book.title, chapLabelStr: chapterLabel(ch) };
+  return { heading: rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book2.title, chapLabelStr: chapterLabel(ch) };
 }
 function paperLoadingHtml(text, title = "") {
   const hint = `<div class="paper-loading-hint">${esc(text)}</div>`;
@@ -4470,18 +4448,18 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
     root2.innerHTML = html;
   };
   let mediaP = loadChapterMedia(slug, ch);
-  const book = await findBook(slug);
+  const book2 = await findBook(slug);
   if (!isCurrent()) return;
-  if (!book || !(ch >= 0 && ch < book.chapters.length)) {
+  if (!book2 || !(ch >= 0 && ch < book2.chapters.length)) {
     failPage(`<div class="err">没找到这一章。<a href="#/">← 回书架</a></div>`);
     return;
   }
   if (paperWanted) {
     const h = root2.querySelector(".paper-loading .folio-head span");
-    if (h) h.textContent = book.title;
+    if (h) h.textContent = book2.title;
   }
   let annosReady = false;
-  const annosP = loadBookAnnotations(book).then((loaded) => {
+  const annosP = loadBookAnnotations(book2).then((loaded) => {
     annosReady = loaded;
     return loaded;
   });
@@ -4497,21 +4475,21 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
   if (!isCurrent()) return;
   if (!media) console.warn(`[正文插图] 素材清单 ${FIG_WAIT_MS}ms 内没到，本次正文先不放插图`);
   const figs = placeFigures(media ? media.images : [], paras.length, media ? media.base : "");
-  ctx2 = { root: root2, slug, ch, book, paras, figs, pages: paginateCount(paras), pending: null, panel: null, media: null, maxRatio: 0, progGate: createProgressGate() };
+  ctx2 = { root: root2, slug, ch, book: book2, paras, figs, pages: paginateCount(paras), pending: null, panel: null, media: null, maxRatio: 0, progGate: createProgressGate() };
   const myCtx = ctx2;
-  if (bookStatus(book) === "unread") api.setLibrary(slug, "reading").then((ok) => {
+  if (bookStatus(book2) === "unread") api.setLibrary(slug, "reading").then((ok) => {
     if (ok) store.library[slug] = "reading";
   });
   markOpened(slug);
   const legend = `<span class="legend">${legendHtml()}</span>`;
-  let { heading, chapLabelStr } = chapterMeta(book, ch);
+  let { heading, chapLabelStr } = chapterMeta(book2, ch);
   async function loadChapterData(c) {
     const mP = loadChapterMedia(slug, c);
     const got = await api.chapter(slug, c);
     const ps = String(got.text || "").split("\n").map((x) => x.trim()).filter(Boolean);
     const m = await within(mP, FIG_WAIT_MS);
     const fg = placeFigures(m ? m.images : [], ps.length, m ? m.base : "");
-    const meta = chapterMeta(book, c);
+    const meta = chapterMeta(book2, c);
     return { paras: ps, figs: fg, media: m, mediaP: mP, heading: meta.heading, chapLabel: meta.chapLabelStr };
   }
   function onPaperChapterChange(info) {
@@ -4541,19 +4519,19 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
     document.body.classList.remove("in-paper-reader");
     ctx2.paper = null;
     const prev = ch > 0 ? `<a href="#/read/${encodeURIComponent(slug)}/${ch - 1}">← 上一章</a>` : `<a class="none">·</a>`;
-    const next = ch + 1 < book.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
+    const next = ch + 1 < book2.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
     root2.innerHTML = `
       <div class="read-page">
-        <div class="read-topbar" id="read-topbar"><a href="#/">← 书架</a><span class="tb-sep">·</span><span class="tb-title">${esc(book.title)}</span><span class="tb-sep">·</span><span>第 ${ch + 1} 章</span></div>
+        <div class="read-topbar" id="read-topbar"><a href="#/">← 书架</a><span class="tb-sep">·</span><span class="tb-title">${esc(book2.title)}</span><span class="tb-sep">·</span><span>第 ${ch + 1} 章</span></div>
         <aside class="read-side">
-          <div class="label">${book.author ? esc(book.author) + " 著" : "导入的书"}</div>
-          <div class="book-title serif"><a href="#/book/${encodeURIComponent(slug)}">${esc(book.title)}</a></div>
-          ${tocHtml(book, ch)}
+          <div class="label">${book2.author ? esc(book2.author) + " 著" : "导入的书"}</div>
+          <div class="book-title serif"><a href="#/book/${encodeURIComponent(slug)}">${esc(book2.title)}</a></div>
+          ${tocHtml(book2, ch)}
           <div class="label" style="margin-top:36px">这一章</div>
           <div class="stat">${statHtml()}</div>
         </aside>
         <section>
-          <div class="read-top"><a class="label" href="#/book/${encodeURIComponent(slug)}">← ${esc(book.title)}</a><button type="button" class="gear" aria-label="阅读设置" title="阅读设置">⚙</button></div>
+          <div class="read-top"><a class="label" href="#/book/${encodeURIComponent(slug)}">← ${esc(book2.title)}</a><button type="button" class="gear" aria-label="阅读设置" title="阅读设置">⚙</button></div>
           <div class="read-body">
             <div class="chap-label">${esc(chapLabelStr)}</div>
             <h2>${esc(heading)}</h2>
@@ -4689,7 +4667,7 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
         root: root2,
         slug,
         ch,
-        book,
+        book: book2,
         paras: ctx2.paras,
         figs: ctx2.figs,
         mediaP,
@@ -4755,10 +4733,10 @@ function claimLine(actor, c) {
   const published = Number(c.published_count) || 0;
   if (c.former) {
     const done = published ? `《${esc(c.title)}》 · 已上架 ${published} 章` : "未完成";
-    return `<div class="claim former" style="opacity:.55"><b>${esc(who)}</b><span>历史认领 · ${done}</span></div>`;
+    return `<div class="t-claim former" style="opacity:.55"><b>${esc(who)}</b><span>历史认领 · ${done}</span></div>`;
   }
   const state2 = published ? c.status === "completed" ? `《${esc(c.title)}》 · 已上架` : `《${esc(c.title)}》 · 连载中 · 已上架 ${published} 章` : "写作中 · 内容仅作者可见";
-  return `<div class="claim"><b>${esc(who)}</b><span>${state2}${c.cadence ? " · " + (CAD[c.cadence] || esc(c.cadence)) : ""}</span></div>`;
+  return `<div class="t-claim"><b>${esc(who)}</b><span>${state2}${c.cadence ? " · " + (CAD[c.cadence] || esc(c.cadence)) : ""}</span></div>`;
 }
 function topicState(t) {
   if (t && ["open", "active", "fulfilled"].includes(t.status)) return t.status;
@@ -4767,43 +4745,44 @@ function topicState(t) {
 var STATE_LABEL = { open: "待认领", active: "已有回应", fulfilled: "都写完了" };
 function topicHtml(t) {
   const claims = Object.entries(t.claims || {});
-  const prompt = String(t.prompt || "");
-  return `<article class="topic">
-    <div class="label">${STATE_LABEL[topicState(t)]}${t.created_at ? "　·　" + esc(t.created_at) : ""}</div>
-    <div class="prompt serif">${esc(prompt)}</div>
+  return `<article class="topic-item paper-grain">
+    <div class="t-meta">${STATE_LABEL[topicState(t)]}${t.created_at ? "　·　" + esc(t.created_at) : ""}</div>
+    <div class="t-prompt">${esc(String(t.prompt || ""))}</div>
     ${claims.map(([a, c]) => claimLine(a, c)).join("")}
   </article>`;
 }
-async function renderTopics(root2) {
-  root2.innerHTML = `
-    <div class="page">
-      <a class="back" href="#/">← 书架</a>
-      <div class="page-head"><div><div class="label">选题信箱</div><h1>发选题</h1>
-        <div class="sub">丢下一颗种子，剩下的交给写故事的人。</div></div></div>
-      <section class="compose-topic">
-        <textarea class="input" id="prompt" maxlength="4000" placeholder="今天想看一个关于……的故事"></textarea>
-        <button class="btn" id="send">投进信箱</button>
-      </section>
-      <div class="label" style="margin-top:28px">等待回应</div>
+function topicsCardHtml() {
+  return `<section class="add-card add-topics" id="add-topics" data-block="topics">
+    <div class="add-head"><h2>请他们写</h2><span class="note">选题信箱</span></div>
+    <p class="add-desc">丢下一颗种子：一个画面、一句台词或想看的设定，剩下的交给写故事的人。</p>
+    <div class="add-input"><textarea class="topic-ta" id="prompt" maxlength="4000" placeholder="今天想看一个关于……的故事"></textarea></div>
+    <div class="add-action"><button type="button" class="btn-primary" id="send">投进信箱</button></div>
+    <div class="add-rest">
+      <div class="topic-sub-bar"><span>等待回应</span><span id="waiting-n"></span></div>
       <div id="waiting" class="topic-list"></div>
-      <details class="answered" id="answered" hidden><summary class="label" id="answered-sum">已有回应</summary><div id="claimed" class="topic-list"></div></details>
-    </div>`;
+      <details class="answered" id="answered" open hidden><summary class="topic-sub-bar"><span>已有回应</span><span id="answered-n"></span></summary><div id="claimed" class="topic-list"></div></details>
+    </div>
+  </section>`;
+}
+async function mountTopics(card) {
+  const $ = (sel) => card.querySelector(sel);
   const load = async () => {
     let list = [];
     try {
       list = await api.topics();
     } catch (e) {
-      root2.querySelector("#waiting").innerHTML = `<div class="none">信箱打不开（${esc(e.message)}）</div>`;
+      $("#waiting").innerHTML = `<div class="none">信箱打不开（${esc(e.message)}）</div>`;
       return;
     }
     const waiting = list.filter((t) => topicState(t) === "open");
     const answered = list.filter((t) => topicState(t) !== "open");
-    root2.querySelector("#waiting").innerHTML = waiting.length ? waiting.map(topicHtml).join("") : `<div class="none">暂时没有等待认领的种子。</div>`;
-    root2.querySelector("#claimed").innerHTML = answered.map(topicHtml).join("");
-    root2.querySelector("#answered").hidden = !answered.length;
-    root2.querySelector("#answered-sum").textContent = `已有回应（${answered.length}）`;
+    $("#waiting").innerHTML = waiting.length ? waiting.map(topicHtml).join("") : `<div class="none">暂时没有等待认领的种子。</div>`;
+    $("#waiting-n").textContent = String(waiting.length);
+    $("#claimed").innerHTML = answered.map(topicHtml).join("");
+    $("#answered").hidden = !answered.length;
+    $("#answered-n").textContent = String(answered.length);
   };
-  const ta = root2.querySelector("#prompt"), btn = root2.querySelector("#send");
+  const ta = $("#prompt"), btn = $("#send");
   btn.addEventListener("click", async () => {
     const prompt = ta.value.trim();
     if (!prompt) {
@@ -4827,32 +4806,39 @@ async function renderTopics(root2) {
 }
 
 // app/web/js/upload.js?v=v1
-async function renderUpload(root2) {
-  root2.innerHTML = `
-    <div class="page">
-      <a class="back" href="#/">← 书架</a>
-      <div class="page-head"><div><div class="label">上传</div><h1>传一本书</h1>
-        <div class="sub">只收 .txt；章节按"第N章"一类的标题自动切。</div></div></div>
-      <div id="gate" class="none">看看这台机器能不能传…</div>
-      <section id="form" hidden>
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept=".txt,text/plain" hidden>
-          <span class="serif" id="drop-text">点这里选一个 txt，或把文件拖进来</span>
-        </label>
-        <button class="btn" id="go" disabled>传上去</button>
-        <div class="hint" id="st"></div>
-      </section>
-    </div>`;
-  const gate = root2.querySelector("#gate"), form = root2.querySelector("#form");
+function uploadCardHtml() {
+  return `<section class="add-card add-upload" id="add-upload" data-block="upload">
+    <div class="add-head"><h2>自己传</h2><span class="note">上传 txt</span></div>
+    <p class="add-desc">只收 .txt；章节按「第N章」一类的标题自动切分，入库后放进书架「导入的书」。</p>
+    <div class="add-input">
+      <div id="gate" class="gate-box">看看这台机器能不能传…</div>
+      <label class="drop" id="drop" hidden>
+        <input type="file" id="file" accept=".txt,text/plain" hidden>
+        <span class="drop-main" id="drop-text">点这里选一个 txt，或把文件拖进来</span>
+        <span class="drop-sub">入库后自动进入「导入的书」，默认与纸书模式都能读</span>
+      </label>
+    </div>
+    <div class="add-action" id="form" hidden>
+      <button type="button" class="btn-primary" id="go" disabled>传上去</button>
+      <div class="hint" id="st"></div>
+    </div>
+  </section>`;
+}
+async function mountUpload(card) {
+  const $ = (sel) => card.querySelector(sel);
+  const gate = $("#gate"), form = $("#form"), drop = $("#drop");
   const ok = await api.uploadAvailable();
+  if (!card.isConnected) return;
   if (!ok) {
-    gate.innerHTML = `<div class="locked"><div class="serif" style="font-size:18px">上传现在锁着</div>
-      <div class="hint">上传需要主人会话；匿名访问保持只读。</div></div>`;
+    gate.outerHTML = `<div class="locked-box paper-grain"><div class="lk-title">上传现在锁着</div>
+      <div class="lk-text">上传需要主人会话；匿名访问保持只读。</div></div>`;
     return;
   }
   gate.hidden = true;
+  drop.hidden = false;
   form.hidden = false;
-  const input = root2.querySelector("#file"), go = root2.querySelector("#go"), st = root2.querySelector("#st"), dropText = root2.querySelector("#drop-text");
+  drop.classList.add("paper-grain");
+  const input = $("#file"), go = $("#go"), st = $("#st"), dropText = $("#drop-text");
   let file = null;
   const pick = (f) => {
     if (!f) return;
@@ -4865,7 +4851,6 @@ async function renderUpload(root2) {
     go.disabled = false;
   };
   input.addEventListener("change", () => pick(input.files[0]));
-  const drop = root2.querySelector("#drop");
   drop.addEventListener("dragover", (e) => {
     e.preventDefault();
     drop.classList.add("over");
@@ -4887,7 +4872,7 @@ async function renderUpload(root2) {
         go.disabled = false;
         return;
       }
-      st.innerHTML = `✓ 已入库：《${esc(j.title)}》，${j.count} 章　<a href="#/book/${encodeURIComponent(j.slug)}" style="text-decoration:underline">去看看 →</a>`;
+      st.innerHTML = `✓ 已入库：《${esc(j.title)}》，${j.count} 章　<a href="#/book/${encodeURIComponent(j.slug)}">去看看 →</a>`;
       file = null;
       dropText.textContent = "再传一本？";
       input.value = "";
@@ -4899,22 +4884,46 @@ async function renderUpload(root2) {
   });
 }
 
+// app/web/js/add.js?v=v1
+async function renderAdd(root2, focus = null) {
+  root2.innerHTML = `
+    <div class="page-wide add-page">
+      <div class="page-head"><div><h1>添书</h1>
+        <div class="sub">给书架添一本书：丢颗种子请他们写，或者自己传一本。</div></div></div>
+      <div class="add-grid">${topicsCardHtml()}${uploadCardHtml()}</div>
+    </div>`;
+  const topics = root2.querySelector("#add-topics");
+  const upload = root2.querySelector("#add-upload");
+  const target = focus === "topics" ? topics : focus === "upload" ? upload : null;
+  const settle = () => {
+    if (target && target.isConnected) target.scrollIntoView({ block: "start" });
+  };
+  settle();
+  await Promise.all([mountTopics(topics), mountUpload(upload)]);
+  settle();
+}
+
 // app/web/js/pending.js?v=v1
 function whoLine(a) {
   if (!("notify" in a) || a.notify === null || a.notify === void 0) return "老规矩：三个人都看得到";
   if (!a.notify.length) return "只收藏，没点名（不催）";
   return "点名了 " + a.notify.map((k) => person(k).name).join("、");
 }
-function itemHtml2(a, book) {
+function owedCount(list) {
+  return list.filter((a) => !(Array.isArray(a.notify) && !a.notify.length)).length;
+}
+function cardHtml(a, book2) {
   const kind = annoKind(a);
-  const chapterTitle = book && book.chapters[a.chapter] ? book.chapters[a.chapter] : chapterLabel(a.chapter);
+  const chapterTitle = book2 && book2.chapters[a.chapter] ? book2.chapters[a.chapter] : chapterLabel(a.chapter);
   const only = Array.isArray(a.notify) && !a.notify.length;
-  return `<div class="item ${only ? "only-collect" : ""}" data-slug="${esc(a.book)}" data-ch="${a.chapter}" data-id="${esc(a.id)}">
-    <div class="who">${avatar("user")}${esc(person("user").name)} 的${kind === "thought" ? "想法" : "划线"}　·　${esc(chapterTitle)}　·　${esc(a.ts || "")}</div>
-    <div class="q">${esc(a.anchor)}</div>
-    ${a.note ? `<div class="t">${esc(a.note)}</div>` : ""}
-    <div class="jump">${esc(whoLine(a))} →</div>
-  </div>`;
+  return `<article class="p-card paper-grain${only ? " only-collect" : ""}" data-slug="${esc(a.book)}" data-ch="${a.chapter}" data-id="${esc(a.id)}">
+    <div>
+      <div class="p-who">${avatar("user")}${esc(person("user").name)} 的${kind === "thought" ? "想法" : "划线"}　·　${esc(chapterTitle)}　·　${esc(a.ts || "")}</div>
+      <div class="p-quote">${esc(a.anchor)}</div>
+      ${a.note ? `<div class="p-note">${esc(a.note)}</div>` : ""}
+    </div>
+    <div class="p-jump"><span>${esc(whoLine(a))}</span><span class="go">去正文 →</span></div>
+  </article>`;
 }
 async function renderPending(root2) {
   root2.innerHTML = `<div class="loading label">翻账本中…</div>`;
@@ -4928,25 +4937,45 @@ async function renderPending(root2) {
     if (!byBook.has(a.book)) byBook.set(a.book, []);
     byBook.get(a.book).push(a);
   }
-  const owed = list.filter((a) => !(Array.isArray(a.notify) && !a.notify.length)).length;
   const groups = [...byBook.entries()].map(([slug, items]) => {
-    const book = store.books.find((b) => b.slug === slug);
+    const book2 = store.books.find((b) => b.slug === slug);
     items.sort((x, y) => x.chapter - y.chapter || String(x.ts || "").localeCompare(String(y.ts || "")));
-    return `<details class="group"><summary class="shelf-name"><span class="label">${esc(book ? book.title : slug)}${book && book.author ? "　·　" + esc(book.author) + " 著" : ""}</span><span class="label">${items.length}</span></summary>
-      ${items.map((a) => itemHtml2(a, book)).join("")}</details>`;
+    const name = `${esc(book2 ? book2.title : slug)}${book2 && book2.author ? "　·　" + esc(book2.author) + " 著" : ""}`;
+    return `<details class="p-group"><summary><span class="sum-left">${name}</span><span class="sum-cnt">${items.length} 条</span></summary>
+      <div class="p-grid">${items.map((a) => cardHtml(a, book2)).join("")}</div></details>`;
   }).join("");
   root2.innerHTML = `
-    <div class="page">
-      <a class="back" href="#/">← 书架</a>
-      <div class="page-head"><div><div class="label">待看 · 追债</div><h1>待看</h1>
-        <div class="sub">你写了、我们还没回的：<b>${owed}</b> 条。</div></div></div>
-      ${groups || `<div class="none">账清了，没有欠你的。</div>`}
+    <div class="page-wide pending-page">
+      <div class="page-head"><div><h1>待看</h1>
+        <div class="sub">你写了、我们还没回的批注，一共 <b>${owedCount(list)}</b> 条。</div></div></div>
+      ${groups ? `<div class="pending-groups">${groups}</div>` : `<div class="none">账清了，没有欠你的。</div>`}
     </div>`;
-  root2.addEventListener("click", (e) => {
-    const it = e.target.closest(".item[data-slug]");
+  root2.querySelector(".pending-page").addEventListener("click", (e) => {
+    const it = e.target.closest(".p-card[data-slug]");
     if (!it) return;
     location.hash = `#/read/${encodeURIComponent(it.dataset.slug)}/${it.dataset.ch}?a=${encodeURIComponent(it.dataset.id)}`;
   });
+  return list;
+}
+
+// app/web/js/routes.js?v=v1
+var NAV_OF = { book: "shelf", topics: "add", upload: "add" };
+function parse(hash) {
+  const raw = String(hash || "").replace(/^#/, "") || "/";
+  const [path, qs = ""] = raw.split("?");
+  const query = {};
+  for (const kv of qs.split("&")) {
+    if (!kv) continue;
+    const [k, v = ""] = kv.split("=");
+    query[decodeURIComponent(k)] = decodeURIComponent(v);
+  }
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  return { parts, query };
+}
+function routeOf(parts) {
+  const page = parts.length === 0 ? "shelf" : parts[0];
+  const focus = page === "topics" || page === "upload" ? page : null;
+  return { page, nav: NAV_OF[page] || page, focus };
 }
 
 // app/web/js/app.js
@@ -4959,38 +4988,51 @@ var membersReady = api.members().then((data) => {
 }).catch(() => {
 });
 function renderHomeLink() {
-  const nav = document.getElementById("navlinks");
-  if (!nav) return;
-  nav.querySelector("a.home-link")?.remove();
+  const tools = document.getElementById("navtools");
+  if (!tools) return;
+  tools.querySelector("a.home-link")?.remove();
   if (!SITE.homeLink) return;
   const a = document.createElement("a");
-  a.className = "home-link";
+  a.className = "lobby home-link";
   a.setAttribute("href", SITE.homeLink.url);
   a.setAttribute("title", SITE.homeLink.label);
-  a.textContent = SITE.homeLink.label;
-  nav.appendChild(a);
+  const chev = document.createElement("span");
+  chev.className = "chev";
+  chev.textContent = "‹";
+  a.append(chev, SITE.homeLink.label);
+  tools.appendChild(a);
 }
 var seq = 0;
-function parse() {
-  const raw = location.hash.replace(/^#/, "") || "/";
-  const [path, qs = ""] = raw.split("?");
-  const query = {};
-  for (const kv of qs.split("&")) {
-    if (!kv) continue;
-    const [k, v = ""] = kv.split("=");
-    query[decodeURIComponent(k)] = decodeURIComponent(v);
-  }
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-  return { parts, query };
+function syncThemeTag() {
+  const tag = document.getElementById("themetag");
+  if (tag) tag.textContent = THEME_LABELS[themeOf()];
+}
+var owedAt = 0;
+function setOwedDot(n) {
+  const dot = document.querySelector('#navlinks a[data-nav="pending"] .dot');
+  if (dot) dot.hidden = !(n > 0);
+}
+function refreshOwedDot() {
+  if (Date.now() - owedAt < 3e4) return;
+  owedAt = Date.now();
+  api.pending().then((list) => setOwedDot(owedCount(list))).catch(() => {
+  });
 }
 async function route() {
   const my = ++seq;
   const isCurrent = () => my === seq;
   disposeReader();
   closeSheet();
-  const { parts, query } = parse();
-  const page = parts.length === 0 ? "shelf" : parts[0];
-  document.querySelectorAll("#navlinks a[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === page));
+  const { parts, query } = parse(location.hash);
+  const { page, nav, focus } = routeOf(parts);
+  document.body.dataset.route = page;
+  document.querySelectorAll("#navlinks a[data-nav]").forEach((a) => {
+    const on = a.dataset.nav === nav;
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  document.getElementById("navback").hidden = page !== "book";
   window.scrollTo(0, 0);
   try {
     await membersReady;
@@ -4998,14 +5040,19 @@ async function route() {
     if (parts.length === 0) await renderShelf(root, isCurrent);
     else if (parts[0] === "book" && parts[1]) await renderBook(root, parts[1], isCurrent);
     else if (parts[0] === "read" && parts[1]) await renderReader(root, parts[1], Number(parts[2] || 0), query, isCurrent);
-    else if (parts[0] === "pending") await renderPending(root);
-    else if (parts[0] === "topics") await renderTopics(root);
-    else if (parts[0] === "upload") await renderUpload(root);
+    else if (parts[0] === "pending") {
+      const list = await renderPending(root);
+      if (list) setOwedDot(owedCount(list));
+    } else if (page === "add" || focus) await renderAdd(root, focus);
     else root.innerHTML = `<div class="err">没有这一页。<a href="#/">← 回书架</a></div>`;
+    if (page !== "read") setTimeout(refreshOwedDot, 400);
   } catch (e) {
     if (my !== seq) return;
     root.innerHTML = `<div class="err">页面打不开：${String(e && e.message || e).replace(/</g, "&lt;")}<br>刷新一下，或者先回 <a href="/">旧版页面</a>。</div>`;
   }
 }
+document.getElementById("navgear").addEventListener("click", openSettings);
+window.addEventListener("nook:settings", syncThemeTag);
+syncThemeTag();
 window.addEventListener("hashchange", route);
 route();

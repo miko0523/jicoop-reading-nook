@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 
 export const GENERATION = "v1";
 export const ESBUILD = "esbuild@0.21.5";
-// paper-loading.css（纸书加载态与首帧）跟在 paper.css 后
-export const CSS_ORDER = ["base.css", "shelf.css", "reader.css", "pages.css", "paper.css", "paper-loading.css"];
+// theme.css（四套主题 token）排最前；book.css（书详情）跟在 shelf.css 后；paper-loading.css（纸书加载态与首帧）跟在 paper.css 后
+export const CSS_ORDER = ["theme.css", "base.css", "shelf.css", "book.css", "reader.css", "pages.css", "paper.css", "paper-loading.css"];
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(ROOT, "app", "web");

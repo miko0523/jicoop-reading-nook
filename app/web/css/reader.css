@@ -1,24 +1,6 @@
-/* 书详情页 + 阅读页 + 划线/想法面板（手机：底部 tab + 抽屉；桌面：目录｜正文｜右栏） */
+/* 阅读页 + 划线/想法面板（手机：底部 tab + 抽屉；桌面：目录｜正文｜右栏） */
 
-/* ---------- 书详情 ---------- */
-.book-page { padding: 16px var(--gutter) 60px; max-width: 720px; margin: 0 auto; }
-.back { display: inline-block; font-size: 10.5px; letter-spacing: .2em; color: var(--mute); }
-.hero {
-  position: relative; overflow: hidden; margin-top: 14px; border: 1px solid var(--line); background: #fff;
-  padding: 22px 22px 26px; display: flex; flex-direction: column; gap: 14px; /* 9/28 主人：标签和书名之间留白太多，不再上下撑开 */
-}
-.hero .bgart { /* 封面管线未接：淡色块占位，接上后换成封面元素底图 + blur */
-  position: absolute; inset: -20px; filter: blur(18px); opacity: .5;
-  background: radial-gradient(ellipse at 70% 65%, #DED5C8 0, rgba(222, 213, 200, 0) 55%), radial-gradient(circle at 20% 20%, #EEF0EA 0, rgba(238, 240, 234, 0) 50%);
-}
-.hero.has-img .bgart { /* 封面底图（物件在下半部）稍微模糊垫底，字压上面仍可读 */
-  background-size: auto 170%; background-position: 78% 62%; background-repeat: no-repeat; filter: blur(7px); opacity: .55; inset: -16px;
-}
-.hero.has-img { background: #F5EFE3; }
-.hero > * { position: relative; }
-.hero h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; letter-spacing: -.02em; line-height: 1.2; }
-.hero .tagline { font-family: var(--serif); font-size: 12.5px; color: var(--mute); margin-top: 8px; line-height: 1.7; }
-.meta-row { display: flex; gap: 18px; margin: 14px 0 4px; font-size: 11.5px; color: var(--mute); flex-wrap: wrap; }
+/* ---------- 目录行（书详情 / 阅读页侧栏 / 目录抽屉共用；书详情自己的外观在 book.css） ---------- */
 .toc { list-style: none; }
 .toc li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
 .toc li .n { color: var(--aux); font-size: 11px; margin-right: 10px; font-family: var(--sans); }
@@ -46,8 +28,8 @@
 .settings .set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .settings .set-name { font-size: 13px; }
 .settings .set-opts { display: flex; gap: 6px; }
-.settings .opt { font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line); background: #fff; }
-.settings .opt.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.settings .opt { font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line); background: var(--bg); }
+.settings .opt.on { border-color: var(--btn-bg); background: var(--btn-bg); color: var(--btn-fg); }
 .read p.empty { color: var(--aux); }
 /* 划线 = 半截荧光笔（只涂文字下半截），色随划线的人；--hl / --hl-flash 由 reader.js 内联给出 */
 mark.hl { background: linear-gradient(transparent 55%, var(--hl, rgba(244, 129, 59, .32)) 55%); color: inherit; cursor: pointer; }
@@ -88,7 +70,7 @@ mark.hl.flash { background: linear-gradient(transparent 55%, var(--hl-flash, rgb
 .ptabs button { position: relative; padding: 0 6px 6px 0; color: var(--aux); letter-spacing: .15em; }
 .ptabs button.on { color: var(--ink); font-weight: 500; border-bottom: 1px solid var(--ink); }
 .panel-sec { display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: .2em; color: var(--mute); margin: 14px 0 2px; }
-.sep { height: 6px; background: rgba(28, 28, 28, .05); margin: 14px calc(-1 * var(--gutter)) 0; }
+.sep { height: 6px; background: var(--surface-2); margin: 14px calc(-1 * var(--gutter)) 0; }
 .panel .none { font-size: 12px; color: var(--aux); padding: 18px 0; }
 .panel .cur-chap .item { opacity: .85; }
 .owner-actions { display: flex; gap: 16px; margin-top: 8px; }
@@ -104,9 +86,6 @@ mark.hl.flash { background: linear-gradient(transparent 55%, var(--hl-flash, rgb
 
 /* ---------- 桌面：三栏 ---------- */
 @media (min-width: 900px) {
-  .book-page { padding: 36px var(--gutter) 80px; max-width: 760px; }
-  .hero { padding: 30px 30px 34px; gap: 18px; }
-  .hero h1 { font-size: 40px; }
   .read-page { display: grid; grid-template-columns: 260px minmax(0, 1fr) 420px; min-height: calc(100vh - 70px); }
   .read-top { display: none; }
   .read-side { border-right: 1px solid var(--line); padding: 36px 32px; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; }
@@ -135,7 +114,7 @@ mark.hl.flash { background: linear-gradient(transparent 55%, var(--hl-flash, rgb
 /* 章节横幅：占满正文宽，比例 5:2，圆角，点开看大图 */
 .chap-media { margin: 0 0 16px; }
 .chap-banner { position: relative; }
-.chap-banner .banner-img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; border-radius: 12px; background: rgba(28, 28, 28, .05); cursor: zoom-in; }
+.chap-banner .banner-img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; border-radius: 12px; background: var(--surface-2); cursor: zoom-in; }
 
 /* 播放器：容器不吃点击（让点图看大图仍通），只有按钮/播放条吃 */
 .pm { display: flex; pointer-events: none; }
@@ -181,7 +160,7 @@ mark.hl.flash { background: linear-gradient(transparent 55%, var(--hl-flash, rgb
   position: fixed; left: 0; right: 0; top: 0; z-index: 25;
   display: flex; align-items: center; justify-content: center; gap: 6px;
   padding: 10px var(--gutter); font-size: 12px; color: var(--ink);
-  background: rgba(249, 248, 246, .88); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
+  background: var(--nav-bg); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
   transform: translateY(-110%); transition: transform .18s ease;
 }
 .read-topbar.show { transform: none; }

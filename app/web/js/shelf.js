@@ -1,42 +1,18 @@
-// 书架：图书馆陈列。在读的封面朝外，其余露书脊；书高按章节数；书签 = 有成员找主人
-import { loadAll, store, isOurs, bookStatus, serialTag, ribbonsOf, newChapterDot, lastReadAt } from "./store.js?v=v1";
-import { PEOPLE, SITE, person, esc } from "./people.js?v=v1";
-import { coverOf, coverSync } from "./covers.js?v=v1";
-import { dominantColor } from "./spinecolor.js?v=v1";
+// 书架（视觉第二版「封面墙」）：顶部「最近在读」续读卡 + 每本一张 2:3 立体封面。
+// 数据口径与旧书架一致：分「我们写的 / 导入的书」，在读的按最近一次读的时间排前、其余按更新时间；
+// 书签 = 有成员找主人（ribbonsOf），新章 = 本机记的章数比现在少（newChapterDot），连载/完结标签 = serialTag。
+// 封面图仍是逐本探测（并发 3，书数据先画、封面后补）。先画成什么版式看本机记录（covers.js）：记过有图直接画封面、
+// 记过没图直接画布面，整个过程不切版式；第一次见到的书先画布面，探到图再把封面层叠在布面上淡入（约 200ms），
+// 淡入完才摘掉底下的布面层——只允许「布面 → 封面」这一种变化，不会出现「封面版式 → 布面」的突变。
+import { loadAll, store, isOurs, bookStatus, serialTag, ribbonsOf, newChapterDot, lastReadAt, progressOf, resumeOf } from "./store.js?v=v1";
+import { PEOPLE, person, esc } from "./people.js?v=v1";
+import { coverOf, coverSync, coverProbed } from "./covers.js?v=v1";
 import { state as unreadState } from "./unread.js?v=v1";
 
 const COVER_CONCURRENCY = 3;
-
-function ribbonHtml(actors) {
-  return actors.map((a, i) => `<span class="ribbon" style="left:${6 + i * 9}px;background:${person(a).color}"></span>`).join("");
-}
-
-function spineHtml(book) {
-  const status = bookStatus(book);
-  const ribbons = ribbonsOf(book.slug);
-  const tag = serialTag(book);
-  const face = status === "reading"; // 封面朝外本身就表示在读（返修一：不再叠进度线和"在读 · x/y 章"）
-  const art = coverSync(book.slug);
-  // 封面朝外：有封面图整张垫底；书脊：不放插画，有封面的用封面主色从顶部渐变（tintSpines() 异步上色）
-  const img = face ? art.cover : null;
-  const cls = ["spine", face ? "face" : "", ribbons.length ? "has-ribbon" : "", img ? "has-img" : ""].filter(Boolean).join(" ");
-  const href = `#/book/${encodeURIComponent(book.slug)}`;
-  const by = face && book.author ? `<small class="by">${esc(book.author)}</small>` : "";
-  // 封面插画单独一个 .art，只占书名/作者下方（fitCoverArt 量高度），不压字
-  let inner = ribbonHtml(ribbons) + (img ? `<i class="art" style="background-image:url('${img}')"></i>` : "") + (face
-    ? `<span class="body"><span class="title">${esc(book.title)}</span>${by}</span>`
-    : `<span class="title">${esc(book.title)}</span>`);
-  if (face && tag) inner += `<span class="tag">${tag}</span>`;
-  if (newChapterDot(book)) inner += `<span class="newdot" title="有新章"></span>`;
-  const title = `${book.title}${book.author ? " · " + book.author + " 著" : ""}${tag ? " · " + tag : ""}`;
-  return `<span class="slot"><a class="${cls}" style="--n:${book.chapters.length}" href="${href}" title="${esc(title)}" data-slug="${esc(book.slug)}">${inner}</a></span>`;
-}
-
-function groupHtml(name, books) {
-  const body = books.length
-    ? `<div class="shelf">${books.map(spineHtml).join("")}</div>`
-    : `<div class="shelf empty">这一格还空着</div>`;
-  return `<section class="group"><div class="shelf-name"><span class="label">${name}</span><span class="label">${books.length}</span></div><div class="case">${body}</div></section>`;
+// 无封面书一律用素布面（theme.css 的 .linen-plain）：成员是可配置的，不按作者写死配色
+function linenOf() {
+  return "linen-plain";
 }
 
 function legendHtml() {
@@ -46,109 +22,150 @@ function legendHtml() {
   return `<div class="legend"><span>书签 = 有人找你：</span>${items}</div>`;
 }
 
-/** 书脊竖排书名（定稿）：① 默认字号放不下就每次缩 0.5px，下限 手机 10px / 桌面 11px；
- *  ② 到下限仍放不下 → 竖排两列（在书脊宽度内居中）；③ 两列还放不下、或书脊太窄排不下两列 → 给这本书一个"最矮高度"，书名必须完整 */
-function fitTitles(root) {
-  const min = window.matchMedia("(min-width: 900px)").matches ? 11 : 10;
-  root.querySelectorAll(".spine:not(.face)").forEach((sp) => {
-    const t = sp.querySelector(".title"); if (!t) return;
-    t.classList.remove("two-col"); t.style.cssText = ""; sp.style.height = "";
-    const padTop = parseFloat(getComputedStyle(sp).paddingTop);
-    const avail = () => sp.clientHeight - padTop - 6;
-    let size = parseFloat(getComputedStyle(t).fontSize);
-    while (t.scrollHeight > avail() && size > min) { size = Math.max(min, size - 0.5); t.style.fontSize = `${size}px`; }
-    if (t.scrollHeight <= avail()) return;
-    // 两列：限高让它折行（vertical-rl 下折行 = 往左开新列），列数不能超过 2、总宽不能超书脊
-    t.classList.add("two-col"); t.style.maxHeight = `${avail()}px`;
-    const fitsTwo = () => t.getBoundingClientRect().width <= sp.clientWidth - 2 && t.scrollHeight <= avail() + 1;
-    if (fitsTwo()) return;
-    // 最矮高度兜底：两列放得下宽度就按两列算，否则单列
-    const advance = size * 1.3; // 字号 + letter-spacing .15em + 余量
-    const twoColWide = size * 1.35 * 2 + 2 <= sp.clientWidth - 2;
-    if (!twoColWide) { t.classList.remove("two-col"); t.style.maxHeight = ""; }
-    const cols = twoColWide ? 2 : 1;
-    const needed = Math.ceil(Math.ceil(t.textContent.length / cols) * advance) + padTop + 8;
-    const cap = parseFloat(getComputedStyle(sp.closest(".shelf")).getPropertyValue("--shelf-h")) || needed;
-    sp.style.height = `${Math.min(cap, Math.max(sp.clientHeight, needed))}px`;
-    if (twoColWide) t.style.maxHeight = `${avail()}px`;
-  });
-}
-/** 封面朝外的书名：字多先逐级缩字号（下限 手机 14px / 桌面 16px），缩到下限仍放不下一行才换行（换行仍走 CSS text-wrap: balance） */
-function fitFaceTitles(root) {
-  const min = window.matchMedia("(min-width: 900px)").matches ? 16 : 14;
-  root.querySelectorAll(".spine.face .title").forEach((t) => {
-    t.style.cssText = "white-space:nowrap";
-    let size = parseFloat(getComputedStyle(t).fontSize);
-    const width = () => t.parentElement.clientWidth;
-    while (t.scrollWidth > width() && size > min) { size = Math.max(min, size - 0.5); t.style.fontSize = `${size}px`; }
-    if (t.scrollWidth > width()) t.style.whiteSpace = ""; // 到下限还放不下：换行
-    // 换行后单个长词（Moominland）仍比封面宽：继续缩到 11px，别顶到书边（10/1 主人）
-    while (t.scrollWidth > width() && size > 11) { size = Math.max(11, size - 0.5); t.style.fontSize = `${size}px`; }
-  });
+function ribbonsHtml(actors) {
+  if (!actors.length) return "";
+  return `<div class="ribbons">${actors.map((a) => `<i class="ribbon" style="background:${person(a).color}"></i>`).join("")}</div>`;
 }
 
-/** 封面分两区锁死（10/1 主人："锁一下书名的区域和图的区域"）：书名/作者区固定占封面上 45%，放不下就缩字（下限 10px）；
- *  图区固定是剩下那块，书名换不换行都一样高——之前图区跟着书名走，书名一换行图区变矮、图被裁。插画不得压书名/作者（9/28）。 */
-const TITLE_ZONE = 0.45;
-function fitCoverArt(root) {
-  root.querySelectorAll(".spine.face").forEach((sp) => {
-    const body = sp.querySelector(".body"); if (!body) return;
-    body.style.height = "";
-    const top = body.getBoundingClientRect().top - sp.getBoundingClientRect().top;
-    const zone = Math.round(sp.clientHeight * TITLE_ZONE - top);
-    const t = body.querySelector(".title");
-    let size = t ? parseFloat(getComputedStyle(t).fontSize) : 0;
-    while (t && body.scrollHeight > zone && size > 10) { size = Math.max(10, size - 0.5); t.style.fontSize = `${size}px`; }
-    body.style.height = `${zone}px`;
-    const art = sp.querySelector(".art"); if (!art) return;
-    const avail = Math.floor(sp.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) - 10;
-    if (avail >= 28) { art.style.height = `${avail}px`; art.style.display = ""; } else art.style.display = "none";
-  });
-}
-let resizeTimer = 0;
-window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { fitTitles(document); fitFaceTitles(document); fitCoverArt(document); }, 150); });
-
-/** 书脊上色：有封面图的书取封面主色，从顶部往下渐变到书高 50% 消失；没封面的保持纸色 */
-function tintSpines(root) {
-  root.querySelectorAll(".spine:not(.face)[data-slug]").forEach((sp) => {
-    const { cover, image } = coverSync(sp.dataset.slug);
-    if (!cover) return;
-    dominantColor(cover, null, image).then((c) => { if (c) { sp.style.setProperty("--tint", c); sp.classList.add("tinted"); } });
-  });
+/** 封面层：有图版式（书名作者在上、插画在下）。extra 是附加类名（淡入层用） */
+function imgLayerHtml(book, art, extra = "") {
+  const tag = serialTag(book);
+  return `<div class="cover-inner paper-grain is-img${extra}">${tag ? `<span class="cover-tag">${tag}</span>` : ""}`
+    + `<div class="cover-top"><div class="cover-title">${esc(book.title)}</div>${book.author ? `<div class="cover-author">${esc(book.author)}</div>` : ""}</div>`
+    + `<div class="cover-art" style="background-image:url('${art.cover}')"></div></div>`;
 }
 
-/** 封面逐张补：书架先按"没图"渲染，每本各自探测，回来一本更新一本。
- *  已探测过有图的（二次进书架）spineHtml/tintSpines 已处理，这里跳过。 */
-function fillCovers(root, isCurrent = () => true) {
-  const spines = [...root.querySelectorAll(".spine[data-slug]")]
-    .sort((a, b) => Number(b.classList.contains("face")) - Number(a.classList.contains("face")));
-  const attached = (sp) => isCurrent() && sp.isConnected && root.contains(sp);
+/** 布面层：书名作者烫在布面上（无外框） */
+function linenLayerHtml(book) {
+  const tag = serialTag(book);
+  return `<div class="cover-inner paper-grain is-linen">${tag ? `<span class="cover-tag">${tag}</span>` : ""}`
+    + `<div class="foil-block"><span class="foil-rule"></span><div class="foil-title">${esc(book.title)}</div>${book.author ? `<div class="foil-author">${esc(book.author)}</div>` : ""}</div>`
+    + `<div class="foil-foot">${book.chapters.length} 章</div></div>`;
+}
+
+/** 一本书的封面块：有图（记录或本次探测）画封面，否则画布面——没探测过、没记录的书也先画布面 */
+function coverHtml(book, art) {
+  const cls = art.cover ? "cover" : `cover no-img ${linenOf(book)}`;
+  return `<div class="${cls}" data-cover="${esc(book.slug)}">${ribbonsHtml(ribbonsOf(book.slug))}${art.cover ? imgLayerHtml(book, art) : linenLayerHtml(book)}</div>`;
+}
+
+/** 封面下只留一行：读到几章（电脑「读到 12/18 章」、手机「12/18章」）+ 新章胶囊；不重复书名 */
+function footHtml(book) {
+  const p = progressOf(book);
+  let text;
+  if (bookStatus(book) === "finished") text = `读完了<span class="lg"> · 共 ${p.total} 章</span>`;
+  else if (p.started) text = `<span class="lg">读到 </span>${p.ch + 1}/${p.total}<span class="lg"> </span>章`;
+  else text = `共 ${p.total} 章`;
+  return `<div class="book-foot"><span class="prog">${text}</span>${newChapterDot(book) ? `<span class="badge-new">新章</span>` : ""}</div>`;
+}
+
+function bookHtml(book) {
+  const tag = serialTag(book);
+  const title = `${book.title}${book.author ? " · " + book.author + " 著" : ""}${tag ? " · " + tag : ""}`;
+  return `<a class="book" href="#/book/${encodeURIComponent(book.slug)}" title="${esc(title)}" aria-label="${esc(title)}" data-slug="${esc(book.slug)}">`
+    + `${coverHtml(book, coverSync(book.slug))}${footHtml(book)}</a>`;
+}
+
+function groupHtml(name, books) {
+  const body = books.length
+    ? `<div class="shelf-grid">${books.map(bookHtml).join("")}</div>`
+    : `<div class="shelf-empty">这一格还空着</div>`;
+  return `<section class="shelf-sec"><div class="sec-bar"><span class="sec-title">${name}</span><span class="sec-count">${books.length} 本</span></div>${body}</section>`;
+}
+
+/* ---------- 最近在读 ----------
+ * 后端没有单独的「最近阅读」接口，用书架已经拿到的两样：阅读状态是「在读」（library=reading 或有进度记录），
+ * 且有进度记录或最近打开时间；按 lastReadAt（进度 ts，没有就本机最近打开时间）排，最近的在前。
+ * 一本都没有就不显示续读卡。点续读卡直接进阅读页，落在「上次停的那一章」（resumeOf，同书详情「继续读」）。 */
+export function readingNow(books = store.books) {
+  return books
+    .filter((b) => bookStatus(b) === "reading" && (store.progress[b.slug] || lastReadAt(b) > 0))
+    .sort((a, b) => lastReadAt(b) - lastReadAt(a));
+}
+
+function resumeTarget(book) {
+  const p = progressOf(book);
+  const r = resumeOf(book);
+  return { ch: r !== null ? r : (p.started ? p.ch : 0), p };
+}
+
+function thumbHtml(book, art) {
+  const cls = art.cover ? "now-thumb has-img" : `now-thumb no-img ${linenOf(book)}`;
+  return `<div class="${cls}" data-thumb="${esc(book.slug)}">${art.cover ? `<div class="art" style="background-image:url('${art.cover}')"></div>` : ""}</div>`;
+}
+
+function nowCardHtml(book) {
+  const { ch, p } = resumeTarget(book);
+  const pct = p.started ? Math.round(p.ratio * 100) : 0;
+  const who = book.author ? `${esc(book.author)} 著` : "导入的书";
+  const where = p.started ? `读到第 ${p.ch + 1} / ${p.total} 章` : `共 ${p.total} 章`;
+  return `<a class="now-card paper-grain" href="#/read/${encodeURIComponent(book.slug)}/${ch}" data-resume="${esc(book.slug)}" data-ch="${ch}">
+    ${thumbHtml(book, coverSync(book.slug))}
+    <div class="now-info">
+      <div class="now-top-line"><span class="now-title">${esc(book.title)}</span>${newChapterDot(book) ? `<span class="badge-new">新章</span>` : ""}</div>
+      <div class="now-meta">${who}　·　${where}</div>
+      <div class="now-prog"><i style="width:${pct}%"></i></div>
+    </div>
+    <span class="now-go">继续读 →</span></a>`;
+}
+
+function mobileResumeHtml(book) {
+  const { ch, p } = resumeTarget(book);
+  const chip = newChapterDot(book) ? "新章" : "在读";
+  return `<a class="mobile-resume paper-grain" href="#/read/${encodeURIComponent(book.slug)}/${ch}" data-resume="${esc(book.slug)}" data-ch="${ch}">
+    <span class="mr-left"><span class="badge-new">${chip}</span><span class="mr-t">${esc(book.title)}</span>`
+    + `${p.started ? `<span class="mr-ch">第 ${p.ch + 1}/${p.total} 章</span>` : ""}</span><span class="mr-go">续读 →</span></a>`;
+}
+
+function resumeHtml(reading) {
+  if (!reading.length) return "";
+  return `<div class="desk-now">${reading.slice(0, 2).map(nowCardHtml).join("")}</div>${mobileResumeHtml(reading[0])}`;
+}
+
+/** 淡入：把新的一层叠在 el 里原有内容之上，透明度 0→1（约 200ms，prefers-reduced-motion 时直接换），
+ *  淡入完再摘掉底下的旧层、把 el 的类名换成 finalClass。旧层和新层同时在场时文字只是交叉淡化，不会跳位。 */
+function fadeInLayer(el, layerHtml, finalClass) {
+  const under = [...el.children].filter((c) => !c.classList.contains("ribbons"));
+  el.insertAdjacentHTML("beforeend", layerHtml);
+  const layer = el.lastElementChild;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    under.forEach((c) => c.remove());
+    layer.classList.remove("fade-layer", "fade-in");
+    el.className = finalClass;
+  };
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { finish(); return; }
+  layer.addEventListener("transitionend", finish, { once: true });
+  setTimeout(finish, 450); // 兜底：标签页在后台时 transitionend 可能不来
+  requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("fade-in")));
+}
+
+/** 封面逐本补：本次还没探测过的书逐本探（并发 3），结果回写本机记录（covers.js）。
+ *  画面上只做一种变化：当前是布面、探到有图 → 封面层淡入盖上来（续读卡缩略图同理）。
+ *  当前已是封面而这次没探到（图被撤了 / 网络错误）→ 这次不动，记录已更新，下次进来按新记录画。 */
+function fillCovers(root, books, isCurrent = () => true) {
+  const bySlug = new Map(books.map((b) => [b.slug, b]));
+  const slots = [...root.querySelectorAll("[data-cover], [data-thumb]")];
+  const slugs = [...new Set(slots.map((el) => el.dataset.cover || el.dataset.thumb))]
+    .filter((slug) => bySlug.has(slug) && !coverProbed(slug));
+  const attached = (el) => isCurrent() && el.isConnected && root.contains(el);
   let index = 0;
   async function fillNext() {
-    while (index < spines.length && isCurrent()) {
-      const sp = spines[index++];
-      const slug = sp.dataset.slug;
-      if (!attached(sp) || coverSync(slug).cover) continue;
+    while (index < slugs.length && isCurrent()) {
+      const slug = slugs[index++];
       const art = await coverOf(slug).catch(() => null);
-      if (!art?.cover || !attached(sp)) continue;
-      if (sp.classList.contains("face")) {
-        if (sp.querySelector(".art")) continue;
-        const el = document.createElement("i");
-        el.className = "art";
-        el.style.backgroundImage = `url('${art.cover}')`;
-        const body = sp.querySelector(".body");
-        if (body) sp.insertBefore(el, body); // ribbon 之后、.body 之前
-        else sp.appendChild(el);
-        sp.classList.add("has-img");
-        fitCoverArt(sp.parentElement); // 只重排这一本（.slot 内）
-      } else {
-        dominantColor(art.cover, null, art.image).then((c) => {
-          if (c && attached(sp)) { sp.style.setProperty("--tint", c); sp.classList.add("tinted"); }
-        });
+      if (!art || !art.cover || !isCurrent()) continue;
+      const book = bySlug.get(slug);
+      for (const el of slots) {
+        if (!attached(el) || !el.classList.contains("no-img")) continue;
+        if (el.dataset.cover === slug) fadeInLayer(el, imgLayerHtml(book, art, " fade-layer"), "cover");
+        else if (el.dataset.thumb === slug) fadeInLayer(el, `<div class="art fade-layer" style="background-image:url('${art.cover}')"></div>`, "now-thumb has-img");
       }
     }
   }
-  for (let i = 0; i < Math.min(spines.length, COVER_CONCURRENCY); i++) void fillNext();
+  for (let i = 0; i < Math.min(slugs.length, COVER_CONCURRENCY); i++) void fillNext();
 }
 
 export async function renderShelf(root, isCurrent = () => true) {
@@ -158,7 +175,7 @@ export async function renderShelf(root, isCurrent = () => true) {
   const ours = store.books.filter(isOurs);
   const imported = store.books.filter((b) => !isOurs(b));
   const order = { reading: 0, unread: 1, finished: 2 };
-  // 在读的都封面朝外、按最近一次读的时间排（越近越靠前）；其余按更新时间
+  // 在读的排前、按最近一次读的时间排（越近越靠前）；其余按更新时间
   const sortBooks = (arr) => arr.sort((a, b) => order[bookStatus(a)] - order[bookStatus(b)]
     || lastReadAt(b) - lastReadAt(a)
     || String(b.updated || b.created || "").localeCompare(String(a.updated || a.created || "")));
@@ -167,19 +184,15 @@ export async function renderShelf(root, isCurrent = () => true) {
   const unread = store.books.reduce((n, b) => n + (unreadState.books[b.slug]?.count || 0), 0);
   const unreadLabel = unreadState.source === "api" ? `你有 <b>${unread}</b> 条待看` : "待看汇总暂不可用";
   root.innerHTML = `
-    <div class="shelf-page">
+    <div class="page-wide shelf-page">
       <div class="page-head">
-        <div><div class="label">${esc(SITE.name)}</div><h1>书架</h1>
-          <div class="sub">${serial} 本在连载　·　${unreadLabel}</div></div>
-        <div class="legend-desk">${legendHtml()}</div>
+        <div><h1>书架</h1><div class="sub">${serial} 本在连载　·　${unreadLabel}</div></div>
+        ${legendHtml()}
       </div>
+      ${resumeHtml(readingNow())}
       ${groupHtml("我们写的", ours)}
       ${groupHtml("导入的书", imported)}
-      <div class="shelf-foot"><div class="legend-mobile">${legendHtml()}</div>${store.books.length ? "" : `<span class="label">书架还空着，去旧版页面传一本 txt</span>`}</div>
+      ${store.books.length ? "" : `<div class="shelf-foot">书架还空着，去<a href="#/upload">添书</a>传一本 txt。</div>`}
     </div>`;
-  tintSpines(root);
-  const fitAll = () => { fitTitles(root); fitFaceTitles(root); fitCoverArt(root); }; // 缩完书名再量插画区
-  fitAll();
-  fillCovers(root, isCurrent);
-  if (document.fonts?.ready) document.fonts.ready.then(() => { if (isCurrent()) fitAll(); });
+  fillCovers(root, store.books, isCurrent);
 }

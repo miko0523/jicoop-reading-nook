@@ -1,0 +1,46 @@
+/* 书详情（视觉第二版）：电脑左信息卡（封面淡淡模糊印在卡底下、「继续读」在卡里）+ 右章节目录；手机上下排。
+   目录行的基础样式（.toc li / .n / .d / .r）在 reader.css，阅读页侧栏与抽屉共用；这里只加书详情这一份的外观。 */
+.book-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.book-hero {
+  position: relative; overflow: hidden; padding: 22px 18px 20px;
+  border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--surface-paper); box-shadow: var(--shadow-card);
+}
+.book-hero .bgart, .book-hero .bgfade { display: none; }
+.book-hero.has-img .bgart {
+  display: block; position: absolute; inset: -16px; z-index: 0; pointer-events: none;
+  background-repeat: no-repeat; background-size: auto 165%; background-position: 86% 74%;
+  opacity: var(--hero-art-op); filter: var(--hero-art-filter);
+}
+.book-hero.has-img .bgfade { display: block; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: var(--hero-fade); }
+.book-hero > .book-hero-body { position: relative; z-index: 2; }
+.book-hero-body h1 { font-family: var(--serif); font-weight: 400; font-size: 22px; line-height: 1.28; overflow-wrap: anywhere; }
+.book-hero-body .sub { font-size: 13px; color: var(--mute); margin-top: 6px; }
+.book-hero-quote {
+  font-family: var(--serif); font-size: 14px; line-height: 1.8; opacity: .86;
+  margin-top: 16px; padding-left: 12px; border-left: 2px solid var(--line-strong);
+}
+.book-hero-stats {
+  display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px;
+  border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mute);
+}
+.book-hero-stats .hl-owner { color: var(--owner-ink); font-weight: 500; }
+.book-hero .btn-primary { margin-top: 18px; }
+
+.toc-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 4px 14px 8px; box-shadow: var(--shadow-card); }
+.toc-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.toc-panel-head .t { font-family: var(--serif); font-size: 16px; }
+.toc-panel-head .c { font-size: 12px; color: var(--aux); }
+.toc-list li { padding: 13px 6px; min-height: 44px; border-radius: var(--radius-sm); transition: background .15s; }
+.toc-list li:last-child { border-bottom: 0; }
+.toc-list li:hover { background: var(--lobby-bg); }
+.toc-list li .n { font-size: 11.5px; margin-right: 12px; font-variant-numeric: tabular-nums; }
+.toc-list li .d, .toc-list li .r { font-size: 11.5px; }
+
+@media (min-width: 900px) {
+  .book-layout { grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 36px; }
+  .book-left { position: sticky; top: 82px; }
+  .book-hero { padding: 28px 26px 26px; }
+  .book-hero-body h1 { font-size: 26px; }
+  .book-hero-body .sub { font-size: 14px; }
+  .toc-panel { padding: 8px 22px 12px; }
+}

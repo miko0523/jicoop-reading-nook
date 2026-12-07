@@ -64,9 +64,57 @@ export function applyMembers(data) {
   PEOPLE.user = cleanPerson(data && data.owner, "我");
   applySite(data && data.site);
   if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.style.setProperty("--owner", PEOPLE.user.color);
+    const style = document.documentElement.style;
+    for (const [k, v] of Object.entries(ownerTokens(PEOPLE.user.color))) style.setProperty(k, v);
   }
   return PEOPLE;
+}
+
+/* ---------- 主人色在四套主题里的小字色（新章胶囊、「给你的 N」） ----------
+ * 主人色是配置项，任意颜色都可能，所以字色不在 theme.css 写死：把主人色往黑（浅底两套）/ 往白（深底两套）
+ * 一档一档地混，直到对最不利的那块底色对比度 ≥ 4.5:1。底色取 theme.css 浅色主题里最深的一块、深色主题里最浅的一块
+ * （tests/theme-contrast.test.mjs 核对这两个值与 theme.css 一致）。 */
+export const OWNER_INK_GROUNDS = { light: "#EAE3D6", dark: "#322D27" };
+
+function rgbOf(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));
+  return m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : null;
+}
+
+function luminance(rgb) {
+  return rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+
+/** WCAG 对比度（两个 #rrggbb） */
+export function contrastRatio(a, b) {
+  const [x, y] = [luminance(rgbOf(a)), luminance(rgbOf(b))].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/** 把 hex 往 toward（"black" | "white"）混，直到对 ground 的对比度 ≥ target；返回 #rrggbb */
+export function inkOn(hex, ground, toward, target = 4.5) {
+  const c = rgbOf(hex) || [0, 0, 0];
+  const t = toward === "white" ? [255, 255, 255] : [0, 0, 0];
+  for (let k = 0; k <= 20; k++) {
+    const mixed = c.map((v, i) => Math.round(v + (t[i] - v) * k / 20));
+    const out = "#" + mixed.map((v) => v.toString(16).padStart(2, "0")).join("");
+    if (contrastRatio(out, ground) >= target) return out;
+  }
+  return toward === "white" ? "#ffffff" : "#000000";
+}
+
+/** 写到 <html> 上的主人色 token：原色、浅底小字色、深底小字色、淡底色 */
+export function ownerTokens(color) {
+  const rgb = rgbOf(color);
+  if (!rgb) return { "--owner": color };
+  return {
+    "--owner": color,
+    // 目标 4.8 而不是正好 4.5：给胶囊下面那层 --owner-soft 淡底留一点余量
+    "--owner-ink-light": inkOn(color, OWNER_INK_GROUNDS.light, "black", 4.8),
+    "--owner-ink-dark": inkOn(color, OWNER_INK_GROUNDS.dark, "white", 4.8),
+    "--owner-soft": `rgba(${rgb.join(", ")}, .07)`,
+  };
 }
 
 /** 图例顺序：主人在前，成员按配置顺序 */

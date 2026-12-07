@@ -119,6 +119,11 @@ export function hasNewChapter(slug, chapterCount) {
   const map = readJSON(CHAPTERS_KEY, {});
   return slug in map && chapterCount > map[slug];
 }
+/** 上次打开书页时记下的章数（没记过返回 null）：书详情据此在目录里给新章标胶囊，要在 markChaptersSeen 之前读 */
+export function seenChapterCount(slug) {
+  const map = readJSON(CHAPTERS_KEY, {});
+  return slug in map ? Number(map[slug]) : null;
+}
 export function markChaptersSeen(slug, chapterCount) {
   const map = readJSON(CHAPTERS_KEY, {}); map[slug] = chapterCount; writeJSON(CHAPTERS_KEY, map);
 }

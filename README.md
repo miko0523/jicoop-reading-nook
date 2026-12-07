@@ -304,7 +304,7 @@ python3 tools/backfill_author_ids.py --config app/config.json --map "旧笔名=c
 - **纸纹**：`app/web/assets/` 里的两张 PNG，由 `tools/make_paper_grain.py` 用固定随机种子生成，只用标准库，不依赖外部素材。想重新生成：在任意目录运行 `python3 <仓库>/tools/make_paper_grain.py`，输出到当前目录，结果与仓库里的逐字节一致。
 - **翻页声**：缺省由浏览器用 WebAudio 现场合成，仓库里不带任何音频文件。浏览器要求先有一次点按或按键才能出声。
 - **换成自己的音效**：把音频文件（mp3、ogg、wav、m4a 等浏览器能解码的格式）放进 `app/web/assets/`，在 `config.json` 里写 `"flip_sound_url": "/v2/assets/<文件名>"`，重启。载入失败会自动回到合成声。请只用你有权使用的音频。
-- **封面（可选）**：把图片放到 `<data_dir>/media/<书的 slug>/cover.png`，书架会用它做封面，并从图里取书脊颜色；没有图就显示文字封面。
+- **封面（可选）**：把图片放到 `<data_dir>/media/<书的 slug>/cover.png`，书架封面墙、续读卡和书详情信息卡都会用它；没有图就画素布面封面（书名作者烫在布面上）。探测结果记在浏览器本机，下次直接按记录画。
 
 ## 部署到服务器
 

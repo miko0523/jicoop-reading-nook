@@ -10,13 +10,19 @@
 </head>
 <body>
 <header class="nav" id="nav">
-  <a class="brand serif" href="#/">__SITE_NAME__</a>
-  <nav class="links" id="navlinks">
+  <div class="nav-left">
+    <a class="nav-back" id="navback" href="#/" hidden><span class="chev">‹</span>书架</a>
+    <a class="brand serif" href="#/">__SITE_NAME__</a>
+    <span class="theme-tag" id="themetag"></span>
+  </div>
+  <nav class="links" id="navlinks" aria-label="站内导航">
     <a href="#/" data-nav="shelf">书架</a>
-    <a href="#/pending" data-nav="pending">待看</a>
-    <a href="#/topics" data-nav="topics">选题</a>
-    <a href="#/upload" data-nav="upload">上传</a>
+    <a href="#/pending" data-nav="pending">待看<i class="dot" hidden></i></a>
+    <a href="#/add" data-nav="add">添书</a>
   </nav>
+  <div class="nav-tools" id="navtools">
+    <button type="button" class="nav-gear" id="navgear" aria-label="阅读设置：页面风格与明暗" title="阅读设置">⚙</button>
+  </div>
 </header>
 <main id="app" class="app"><div class="loading label">开门中…</div></main>
 <div id="overlay" class="overlay" hidden></div>

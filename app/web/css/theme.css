@@ -1,0 +1,173 @@
+/* 读书角 · 四套主题 token（视觉第二版「封面墙」）
+   主题由 <html data-theme> 决定（settings.js apply() 与 boot.js 写入）：
+     不写 / default-day   默认 · 日间（Editorial 奶白）
+     default-night         默认 · 夜间（炭墨书房）
+     paper-day             纸书 · 日间（暖木纸书房）
+     paper-night           纸书 · 夜间（暖灯深夜书房）
+   书房（页面底）是纯色，不铺纸纹；纸纹只落在 .paper-grain 标记的「纸」上（书封、信息卡、批注卡、选题卡、拖拽框）。
+   旧变量名（--paper / --paper-2）保留为别名，阅读页、抽屉等老样式不用改就跟着换色。
+   人色不进主题：主人色 --owner 和它的字色 --owner-ink-light / --owner-ink-dark、浅底 --owner-soft
+   由 people.js applyMembers() 按成员表算好写到 <html> 上（下面的值是成员表没到时的缺省）。 */
+:root,
+:root[data-theme="default-day"] {
+  --bg: #F9F8F6;
+  --nav-bg: rgba(249, 248, 246, .92);
+  --surface: #FFFFFF;
+  --surface-2: #F2F0EC;
+  --surface-paper: #FFFFFF;
+  --ink: #1C1C1C;
+  /* 字的四级层次：标题/正文 ink > 说明 mute > 辅助 aux（日期、计数、序号；另用 11–12px 小一号拉开）> 占位提示。
+     承载信息的 mute、aux 在页面底 / 卡片底 / 纸面上都 ≥ 4.5:1，占位提示 ≥ 3:1（tests/theme-contrast.test.mjs 逐项算） */
+  --mute: rgba(28, 28, 28, .72);
+  --aux: rgba(28, 28, 28, .63);
+  --placeholder: rgba(28, 28, 28, .50);
+  --line: rgba(28, 28, 28, .10);
+  --line-strong: rgba(28, 28, 28, .18);
+  --btn-bg: #1C1C1C;
+  --btn-fg: #F9F8F6;
+  --lobby-bg: rgba(28, 28, 28, .035);
+  --lobby-bd: rgba(28, 28, 28, .14);
+  --lobby-hover: rgba(28, 28, 28, .08);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-book: 2px 5px 5px 2px;
+  --shadow-card: 0 2px 10px rgba(28, 28, 28, .045);
+  --shadow-book: 0 8px 20px -6px rgba(28, 28, 28, .16), 0 2px 5px rgba(28, 28, 28, .07);
+  --grain-img: none;
+  --grain-op: 0;
+  --cover-grain-img: none;
+  --cover-grain-op: 0;
+  --cover-bg: #F6F0E4;
+  --cover-ink: #1C1C1C;
+  --cover-mute: rgba(28, 28, 28, .70);
+  --cover-dim: none;
+  --hero-art-op: .50;
+  --hero-art-filter: blur(3.5px);
+  --hero-fade: linear-gradient(115deg, rgba(255, 255, 255, .94) 0, rgba(255, 255, 255, .72) 52%, rgba(255, 255, 255, .16) 100%);
+  --owner-soft: rgba(244, 129, 59, .07);
+  /* 主人色小字（新章胶囊、「给你的 N」）的字色：日间两套用压深到对比度 ≥ 4.5:1 的那一档，圆点和描边仍用 --owner 原色 */
+  --owner-ink: var(--owner-ink-light, #B84C0A);
+  --overlay: rgba(28, 28, 28, .28);
+
+  /* 旧名别名：阅读页 / 抽屉 / 批注条目等老样式沿用 */
+  --paper: var(--bg);
+  --paper-2: var(--surface-2);
+  color-scheme: light;
+}
+
+:root[data-theme="default-night"] {
+  --bg: #161719;
+  --nav-bg: rgba(22, 23, 25, .92);
+  --surface: #1F2124;
+  --surface-2: #26292E;
+  --surface-paper: #222428;
+  --ink: #E6E4DF;
+  --mute: rgba(230, 228, 223, .70);
+  --aux: rgba(230, 228, 223, .57);
+  --placeholder: rgba(230, 228, 223, .42);
+  --line: rgba(230, 228, 223, .11);
+  --line-strong: rgba(230, 228, 223, .20);
+  --btn-bg: #E6E4DF;
+  --btn-fg: #161719;
+  --lobby-bg: rgba(230, 228, 223, .06);
+  --lobby-bd: rgba(230, 228, 223, .16);
+  --lobby-hover: rgba(230, 228, 223, .12);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, .28);
+  --shadow-book: 0 10px 24px -6px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);
+  --cover-ink: #22201C;
+  --cover-mute: rgba(34, 32, 28, .70);
+  --cover-dim: brightness(.80) contrast(1.03) saturate(.92);
+  --hero-art-op: .32;
+  --hero-art-filter: blur(4px) brightness(.72) saturate(.88);
+  --hero-fade: linear-gradient(115deg, rgba(34, 36, 40, .94) 0, rgba(34, 36, 40, .72) 52%, rgba(34, 36, 40, .22) 100%);
+  --owner-ink: var(--owner-ink-dark, var(--owner));
+  --overlay: rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+
+:root[data-theme="paper-day"] {
+  --bg: #EAE3D6;
+  --nav-bg: rgba(234, 227, 214, .92);
+  --surface: #F6F1E7;
+  --surface-2: #E1D9C9;
+  --surface-paper: #F3EDE2;
+  --ink: #2A241D;
+  --mute: rgba(46, 39, 30, .80);
+  --aux: rgba(46, 39, 30, .70);
+  --placeholder: rgba(46, 39, 30, .54);
+  --line: rgba(74, 60, 42, .13);
+  --line-strong: rgba(74, 60, 42, .24);
+  --btn-bg: #312B24;
+  --btn-fg: #F6F1E7;
+  --lobby-bg: rgba(246, 241, 231, .68);
+  --lobby-bd: rgba(74, 60, 42, .19);
+  --lobby-hover: rgba(246, 241, 231, .95);
+  --radius-md: 7px;
+  --radius-book: 2px 6px 6px 2px;
+  --shadow-card: 0 3px 14px rgba(58, 44, 26, .06), inset 0 1px 0 rgba(255, 252, 245, .65);
+  --shadow-book: 0 10px 22px -7px rgba(54, 40, 22, .22), 0 2px 6px rgba(54, 40, 22, .10);
+  --grain-img: url("../assets/paper-day-grain.png");
+  --grain-op: .72;
+  --cover-grain-img: url("../assets/paper-day-grain.png");
+  --cover-grain-op: .45;
+  --cover-ink: #2A241D;
+  --cover-mute: rgba(46, 39, 30, .70);
+  --cover-dim: sepia(.05);
+  --hero-art-op: .52;
+  --hero-art-filter: blur(3.5px) sepia(.06);
+  --hero-fade: linear-gradient(115deg, rgba(243, 237, 226, .94) 0, rgba(243, 237, 226, .72) 52%, rgba(243, 237, 226, .16) 100%);
+  --owner-ink: var(--owner-ink-light, #A44409);
+  --overlay: rgba(20, 17, 13, .36);
+  /* 纸书风格的标题字沿用纸书宋体栈（paper.css 的 --paper-song，与分页测量同一份） */
+  --serif: var(--paper-song);
+  color-scheme: light;
+}
+
+:root[data-theme="paper-night"] {
+  --bg: #231F1B;
+  --nav-bg: rgba(35, 31, 27, .93);
+  --surface: #302B25;
+  --surface-2: #29241F;
+  --surface-paper: #322D27;
+  --ink: #E2DACB;
+  --mute: rgba(226, 218, 203, .75);
+  --aux: rgba(226, 218, 203, .64);
+  --placeholder: rgba(226, 218, 203, .46);
+  --line: rgba(232, 222, 204, .12);
+  --line-strong: rgba(232, 222, 204, .22);
+  --btn-bg: #E2DACB;
+  --btn-fg: #231F1B;
+  --lobby-bg: rgba(232, 222, 204, .07);
+  --lobby-bd: rgba(232, 222, 204, .18);
+  --lobby-hover: rgba(232, 222, 204, .14);
+  --radius-md: 7px;
+  --radius-book: 2px 6px 6px 2px;
+  --shadow-card: 0 5px 18px rgba(10, 8, 5, .30), inset 0 1px 0 rgba(255, 248, 235, .04);
+  --shadow-book: 0 12px 26px -6px rgba(8, 6, 4, .58), 0 2px 7px rgba(8, 6, 4, .38);
+  --grain-img: url("../assets/paper-night-grain.png");
+  --grain-op: .48;
+  --cover-grain-img: url("../assets/paper-day-grain.png");
+  --cover-grain-op: .28;
+  --cover-ink: #2A241D;
+  --cover-mute: rgba(46, 39, 30, .70);
+  --cover-dim: brightness(.83) contrast(1.03) sepia(.12);
+  --hero-art-op: .34;
+  --hero-art-filter: blur(4px) brightness(.74) sepia(.18);
+  --hero-fade: linear-gradient(115deg, rgba(50, 45, 39, .94) 0, rgba(50, 45, 39, .72) 52%, rgba(50, 45, 39, .20) 100%);
+  --owner-ink: var(--owner-ink-dark, var(--owner));
+  --overlay: rgba(20, 17, 13, .5);
+  --serif: var(--paper-song);
+  color-scheme: dark;
+}
+
+/* 纸纹：只落在「纸」上，绝不糊满页面底（--grain-img 在默认两套里是 none，不会多请求图片） */
+.paper-grain { position: relative; }
+.paper-grain::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; border-radius: inherit;
+  background-image: var(--grain-img); background-size: 384px 384px; opacity: var(--grain-op);
+}
+.paper-grain > * { position: relative; z-index: 1; }
+
+/* 无封面书的布面（成员可配置，不按作者写死配色：一律素布面；夜间两套换深布面浅烫印） */
+.linen-plain { --linen-bg: #E4DFD5; --linen-foil: #302B24; --linen-foil-sub: rgba(48, 43, 36, .78); --linen-emboss: rgba(255, 255, 255, .45); }
+:root[data-theme$="-night"] .linen-plain { --linen-bg: #2F2B26; --linen-foil: #E5DDD0; --linen-foil-sub: rgba(229, 221, 208, .70); --linen-emboss: rgba(0, 0, 0, .45); }

@@ -1,6 +1,6 @@
 // 合包守门：index.html 只引两件带代际号的产物（一张样式、一个模块）；提交的产物和现在的源码逐字节一致。
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -41,6 +41,21 @@ test("css bundle keeps every rule of the four sheets in order", () => {
     at = at2;
   }
   assert.doesNotMatch(css, /@font-face|fonts\//, "不打包网页字体，只走系统字体栈");
+});
+
+test("visual v2: theme tokens load first, the new modules are bundled, the retired spine code is gone", () => {
+  assert.equal(CSS_ORDER[0], "theme.css", "四套主题 token 必须排在所有样式前面");
+  assert.ok(CSS_ORDER.indexOf("book.css") > CSS_ORDER.indexOf("shelf.css"));
+  assert.ok(CSS_ORDER.indexOf("book.css") < CSS_ORDER.indexOf("reader.css"), "书详情外观要在目录基础样式之前、阅读页之前");
+  assert.ok(CSS_ORDER.indexOf("paper-loading.css") > CSS_ORDER.indexOf("paper.css"));
+  const bundle = read("js", "app.bundle.js");
+  for (const marker of ["function renderAdd(", "function routeOf(", "function mountTopics(", "function mountUpload(", "function themeOf(", "function createNeighborStore(", "function ownerTokens("]) {
+    assert.ok(bundle.includes(marker), `合包里少了 ${marker}`);
+  }
+  assert.ok(!readdirSync(join(WEB, "js")).includes("spinecolor.js"), "书脊取色模块已随书脊一起下线");
+  assert.ok(!bundle.includes("dominantColor") && !bundle.includes("fitCoverArt"), "旧书脊代码不该还在合包里");
+  const css = read("css", "app.bundle.css");
+  assert.doesNotMatch(css, /\.spine[\s.{:,]/, "旧书脊样式不该还在合包里（纸书的 .spine-gutter 不算）");
 });
 
 test("no startup beacon code ships in the page, boot.js or the bundle", () => {

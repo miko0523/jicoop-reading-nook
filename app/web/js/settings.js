@@ -1,9 +1,12 @@
-// 阅读设置（返修一，9/28；纸书模式接入，12/4）：按"分区 → 选项"扩展，
-// 改动落到 <html> 的 data-* 并派发 nook:settings 事件；默认 pageStyle="default" 时不写额外属性，保证现役零变化。
+// 阅读设置（返修一，9/28；纸书模式接入，12/4；全站四套主题，12/6）：按"分区 → 选项"扩展，
+// 改动落到 <html> 的 data-* 并派发 nook:settings 事件。
+// 12/6 重设计 v2：「页面风格 × 明暗」= 四套主题，书架/书详情/待看/添书/顶栏全跟着走（<html data-theme>，见 theme.css）。
+//   纸书的明暗沿用原来的 paperTheme；默认风格新增 defaultTheme（原来没有夜间），两个风格各记各的明暗，
+//   所以老用户升级后看到的还是原来那一套。顶栏 ⚙ 和阅读页 ⚙ 打开的是同一个面板。
 import { openSheet } from "./sheet.js?v=v1";
 
 const KEY = "nook_v2_settings";
-const DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", flipSound: "on" };
+const DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", defaultTheme: "day", flipSound: "on" };
 
 export const SECTIONS = [
   {
@@ -15,7 +18,11 @@ export const SECTIONS = [
     options: [["default", "默认"], ["paper", "纸书"]],
   },
   {
-    id: "paperTheme", label: "纸书明暗", type: "choice", onlyWhen: { pageStyle: "paper" },
+    id: "defaultTheme", label: "明暗", type: "choice", onlyWhen: { pageStyle: "default" },
+    options: [["day", "日间"], ["night", "夜间"]],
+  },
+  {
+    id: "paperTheme", label: "明暗", type: "choice", onlyWhen: { pageStyle: "paper" },
     options: [["day", "日间"], ["night", "夜间"]],
   },
   {
@@ -39,10 +46,20 @@ export function setSetting(id, value) {
   return next;
 }
 
-/** 落到 <html data-font-size=...>，仅纸书模式才写 data-page-style / data-paper-theme，默认模式不添任何属性 */
+/** 四套主题名：default-day / default-night / paper-day / paper-night（boot.js 首帧用同一口径） */
+export function themeOf(settings = getSettings()) {
+  const paper = settings.pageStyle === "paper";
+  const night = (paper ? settings.paperTheme : settings.defaultTheme) === "night";
+  return `${paper ? "paper" : "default"}-${night ? "night" : "day"}`;
+}
+
+export const THEME_LABELS = { "default-day": "默认 · 日间", "default-night": "默认 · 夜间", "paper-day": "纸书 · 日间", "paper-night": "纸书 · 夜间" };
+
+/** 落到 <html data-font-size / data-theme>；纸书模式另写 data-page-style / data-paper-theme（纸书阅读页的样式口径不变） */
 export function apply(settings = getSettings()) {
   const ds = document.documentElement.dataset;
   ds.fontSize = settings.fontSize || "m";
+  ds.theme = themeOf(settings);
   if (settings.pageStyle === "paper") {
     ds.pageStyle = "paper";
     ds.paperTheme = settings.paperTheme === "night" ? "night" : "day";

@@ -1,125 +1,183 @@
+// 书架（视觉第二版「封面墙」）：书数据先画、封面逐本补；版式先按本机记录画，第一次见到的书先画布面，
+// 探到封面只做「布面 → 封面淡入」这一种变化，绝不「封面 → 布面」；封面下不重复书名；续读卡按最近读的排、点进上次停的那一章。
+// 成员是可配置的：书签颜色与图例都取自成员表，布面不按作者写死配色。
+// 另有 store.js 的整书批注加载失败重试两条（与书架同一份懒加载口径，沿用旧测试）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../app/web/js/shelf.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\n/gm, '').replace('export async function', 'async function');
+  .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({ face = true, cached = false } = {}) {
-  const calls = { cover: [], fit: [], tint: [] };
+const BOOKS = [
+  { slug: 'a', title: '示例长篇', author: 'Birch', chapters: Array(10).fill('c') },
+  { slug: 'b', title: '一个很长很长的书名用来测试封面上的书名换行', author: 'Alder', chapters: Array(6).fill('c') },
+  { slug: 'c', title: '导入的样书', chapters: Array(4).fill('c') },
+];
+const MEMBERS = { birch: { name: 'Birch', color: '#123456' }, alder: { name: '<Alder>', color: '#654321' }, user: { name: '我', color: '#f4813b' } };
+
+/** 假 DOM：root.innerHTML 是字符串，querySelectorAll 按 data-cover / data-thumb 现解析出槽位对象（带类名） */
+function fakeRoot() {
+  const root = { innerHTML: '', slots: null };
+  root.querySelectorAll = () => {
+    if (!root.slots) {
+      root.slots = [...root.innerHTML.matchAll(/class="([^"]*)" data-(cover|thumb)="([^"]+)"/g)].map(([, cls, kind, slug]) => {
+        const el = { dataset: { [kind]: slug }, isConnected: true, className: cls };
+        el.classList = { contains: (c) => el.className.split(' ').includes(c) };
+        return el;
+      });
+    }
+    return root.slots;
+  };
+  root.contains = el => root.slots.includes(el);
+  return root;
+}
+
+function setup({ known = {}, probed = [], progress = {}, status = {}, newCh = [], unreadSource = 'api' } = {}) {
+  const calls = { cover: [], fade: [] };
   const pending = new Map();
-  const nodes = [];
-  const root = { innerHTML: '', contains: sp => nodes.includes(sp),
-    querySelectorAll: selector => selector === '.spine[data-slug]' ? nodes : [] };
-  const classes = new Set(face ? ['face'] : []);
-  const body = {};
-  const sp = { dataset: { slug: 'sample' }, isConnected: true, art: null,
-    classList: { contains: x => classes.has(x), add: x => classes.add(x) },
-    style: { setProperty: (key, value) => calls.tint.push([key, value]) },
-    querySelector: selector => selector === '.art' ? sp.art : body,
-    insertBefore: el => { sp.art = el; }, appendChild: el => { sp.art = el; },
-    parentElement: {} };
-  nodes.push(sp);
   const context = vm.createContext({
-    window: { addEventListener() {} }, document: { createElement: () => ({ style: {} }) },
-    store: { books: [] }, loadAll: async () => {}, isOurs: () => true,
-    serialTag: () => '', bookUnread: () => [], bookStatus: () => 'unread',
-    unreadState: { source: 'api', books: {} },
-    coverSync: () => ({ cover: cached ? '/cached.png' : null }),
+    store: { books: BOOKS, progress },
+    loadAll: async () => {},
+    isOurs: b => !!b.author,
+    bookStatus: b => status[b.slug] || 'unread',
+    serialTag: b => (b.author ? '连载' : null),
+    ribbonsOf: slug => (slug === 'a' ? ['birch', 'alder'] : []),
+    newChapterDot: b => newCh.includes(b.slug),
+    lastReadAt: b => (progress[b.slug]?.ts || 0) * 1000,
+    progressOf: b => {
+      const p = progress[b.slug];
+      return p ? { ch: p.ch, total: b.chapters.length, ratio: (p.ch + 1) / b.chapters.length, started: true, seen: [] }
+        : { ch: 0, total: b.chapters.length, ratio: 0, started: false, seen: [] };
+    },
+    resumeOf: b => (progress[b.slug] ? progress[b.slug].resume : null),
+    unreadState: { source: unreadSource, books: { a: { count: 2 } } },
+    PEOPLE: MEMBERS,
+    person: k => MEMBERS[k] || { name: '已不在成员表', color: 'rgba(28,28,28,.4)' },
+    esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    coverSync: slug => known[slug] || { cover: null, known: false },
+    coverProbed: slug => probed.includes(slug),
     coverOf: slug => {
       calls.cover.push(slug);
       return new Promise((resolve, reject) => pending.set(slug, { resolve, reject }));
     },
-    dominantColor: async () => '#123456',
-    SITE: { name: '读书角', homeLink: null },
-    PEOPLE: Object.fromEntries(['birch', 'alder', 'cedar', 'dune', 'user']
-      .map(key => [key, { name: key, color: '#fff' }])),
-    // 图例里的成员名来自配置，shelf.js 用 people.js 的 esc 转义；import 被剥掉了，这里补一个同款
-    esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
   });
   vm.runInContext(source, context);
-  context.captureFit = node => calls.fit.push(node);
-  vm.runInContext('fitTitles = () => {}; fitFaceTitles = () => {}; fitCoverArt = captureFit;', context);
-  return { context, root, sp, nodes, classes, calls, pending };
+  // 淡入本身是 DOM 动画，这里只记「对哪个块、叠了什么层、最后换成什么类」
+  context.captureFade = (el, html, finalClass) => calls.fade.push({ el, html, finalClass });
+  vm.runInContext('fadeInLayer = captureFade;', context);
+  return { context, root: fakeRoot(), calls, pending };
 }
 
-test('render finishes with pending cover requests; book data precedes covers', async () => {
+test('render finishes with pending cover requests; books never seen before start as linen, never as a placeholder cover', async () => {
   const s = setup();
   await s.context.renderShelf(s.root);
   assert.match(s.root.innerHTML, /shelf-page/);
-  assert.deepEqual(s.calls.cover, ['sample']);
-  assert.equal(s.sp.art, null);
+  assert.equal((s.root.innerHTML.match(/class="book"/g) || []).length, 3);
+  assert.deepEqual(s.calls.cover, ['a', 'b', 'c']);
+  for (const slug of ['a', 'b', 'c']) {
+    assert.match(s.root.innerHTML, new RegExp(`class="cover no-img linen-plain" data-cover="${slug}"`)); // 成员可配置：一律素布面
+  }
+  assert.doesNotMatch(s.root.innerHTML, /is-img/);
+  assert.match(s.root.innerHTML, /foil-title">一个很长很长的书名用来测试封面上的书名换行</);
+  assert.equal(s.calls.fade.length, 0);
 });
 
 test('an unavailable unread summary does not show a false zero', async () => {
-  const s = setup();
-  s.context.unreadState.source = 'local';
+  const s = setup({ unreadSource: 'local' });
   await s.context.renderShelf(s.root);
   assert.match(s.root.innerHTML, /待看汇总暂不可用/);
   assert.doesNotMatch(s.root.innerHTML, /<b>0<\/b> 条待看/);
 });
 
-test('face cover fills once and only refits its own slot', async () => {
+test('legend and ribbons come from the configured members: members first, owner last, names escaped', async () => {
   const s = setup();
-  s.context.fillCovers(s.root);
-  s.pending.get('sample').resolve({ cover: '/cover.png' });
-  await flush();
-  assert.equal(s.sp.art.style.backgroundImage, "url('/cover.png')");
-  assert.equal(s.classes.has('has-img'), true);
-  assert.deepEqual(s.calls.fit, [s.sp.parentElement]);
+  await s.context.renderShelf(s.root);
+  const legend = /<div class="legend">(.*?)<\/div>/.exec(s.root.innerHTML)[1];
+  const names = [...legend.matchAll(/<\/i>([^<]*)<\/span>/g)].map(m => m[1]);
+  assert.deepEqual(names, ['Birch', '&lt;Alder&gt;', '我']);
+  assert.match(s.root.innerHTML, /<div class="ribbons"><i class="ribbon" style="background:#123456"><\/i><i class="ribbon" style="background:#654321"><\/i><\/div>/);
 });
 
-test('book spine receives dominant tint, not face art', async () => {
-  const s = setup({ face: false });
-  s.context.fillCovers(s.root);
-  s.pending.get('sample').resolve({ cover: '/cover.png' });
-  await flush();
-  assert.equal(s.sp.art, null);
-  assert.deepEqual(s.calls.tint, [['--tint', '#123456']]);
-  assert.equal(s.classes.has('tinted'), true);
-});
-
-test('detached or replaced spine is not updated', async () => {
-  for (const detached of [true, false]) {
-    const s = setup();
-    s.context.fillCovers(s.root);
-    if (detached) s.sp.isConnected = false;
-    else s.nodes.length = 0;
-    s.pending.get('sample').resolve({ cover: '/cover.png' });
-    await flush();
-    assert.equal(s.sp.art, null);
-    assert.equal(s.calls.fit.length, 0);
-  }
-});
-
-test('missing and failed cover leave text fallback intact', async () => {
-  for (const failed of [true, false]) {
-    const s = setup();
-    s.context.fillCovers(s.root);
-    const task = s.pending.get('sample');
-    if (failed) task.reject(new Error('synthetic failure'));
-    else task.resolve({ cover: null });
-    await flush();
-    assert.equal(s.sp.art, null);
-    assert.equal(s.classes.has('has-img'), false);
-  }
-});
-
-test('cached cover bypasses probing and existing art is never duplicated', async () => {
-  const cached = setup({ cached: true });
-  cached.context.fillCovers(cached.root);
-  assert.equal(cached.calls.cover.length, 0);
+test('a found cover fades in over its own linen block only, ending as a cover', async () => {
   const s = setup();
-  const original = { style: {} };
-  s.sp.art = original;
-  s.context.fillCovers(s.root);
-  s.pending.get('sample').resolve({ cover: '/cover.png' });
+  await s.context.renderShelf(s.root);
+  s.pending.get('a').resolve({ cover: '/v2/covers/a/cover.png', known: true });
   await flush();
-  assert.equal(s.sp.art, original);
-  assert.equal(s.calls.fit.length, 0);
+  assert.equal(s.calls.fade.length, 1);
+  const f = s.calls.fade[0];
+  assert.equal(f.el.dataset.cover, 'a');
+  assert.equal(f.finalClass, 'cover');
+  assert.match(f.html, /class="cover-inner paper-grain is-img fade-layer"/);
+  assert.match(f.html, /background-image:url\('\/v2\/covers\/a\/cover\.png'\)/);
+});
+
+test('no cover, an unknown probe or a detached block: nothing changes', async () => {
+  const s = setup();
+  await s.context.renderShelf(s.root);
+  s.root.slots[0].isConnected = false;
+  s.pending.get('a').resolve({ cover: '/x.png', known: true });
+  s.pending.get('b').resolve({ cover: null, known: true });
+  s.pending.get('c').resolve({ cover: null, known: false });
+  await flush();
+  assert.equal(s.calls.fade.length, 0);
+  const t = setup();
+  await t.context.renderShelf(t.root);
+  t.pending.get('a').reject(new Error('synthetic failure'));
+  await flush();
+  assert.equal(t.calls.fade.length, 0);
+});
+
+test('recorded results render final: covers as covers, linen as linen; already probed books are not probed again', async () => {
+  const s = setup({ known: { a: { cover: '/a.png', known: true }, b: { cover: null, known: true } }, probed: ['a', 'b'] });
+  await s.context.renderShelf(s.root);
+  assert.deepEqual(s.calls.cover, ['c']);
+  assert.match(s.root.innerHTML, /class="cover" data-cover="a"><div class="ribbons">.*?class="cover-inner paper-grain is-img"/);
+  assert.match(s.root.innerHTML, /url\('\/a\.png'\)/);
+  assert.match(s.root.innerHTML, /class="cover no-img linen-plain" data-cover="b"/);
+});
+
+test('a block already drawn as a cover is never switched to linen, even if this probe finds nothing', async () => {
+  const s = setup({ known: { a: { cover: '/a.png', known: true } } }); // 只有本机记录，本次还会再探
+  await s.context.renderShelf(s.root);
+  assert.ok(s.calls.cover.includes('a'));
+  s.pending.get('a').resolve({ cover: null, known: true });
+  s.pending.get('b').resolve({ cover: '/b.png', known: true });
+  await flush();
+  assert.equal(s.root.slots.find(el => el.dataset.cover === 'a').className, 'cover');
+  assert.deepEqual(s.calls.fade.map(f => f.el.dataset.cover), ['b']);
+});
+
+test('under the cover: only progress and the new-chapter pill, never the title', async () => {
+  const s = setup({ progress: { a: { ch: 5, resume: 4, ts: 100 } }, status: { a: 'reading' }, newCh: ['a'] });
+  await s.context.renderShelf(s.root);
+  const foots = [...s.root.innerHTML.matchAll(/<div class="book-foot">(.*?)<\/div>/g)].map(m => m[1]);
+  assert.equal(foots.length, 3);
+  for (const [i, f] of foots.entries()) assert.ok(!f.includes(BOOKS[i].title), f);
+  assert.match(foots[0], /读到 <\/span>6\/10/);
+  assert.match(foots[0], /badge-new">新章/);
+  assert.match(foots[1], /共 6 章/);
+});
+
+test('resume cards: most recently read first, link to the chapter the reader stopped at; none when nothing is being read', async () => {
+  const s = setup({
+    progress: { a: { ch: 5, resume: 4, ts: 100 }, c: { ch: 1, resume: 1, ts: 300 } },
+    status: { a: 'reading', c: 'reading' },
+  });
+  await s.context.renderShelf(s.root);
+  const cards = [...s.root.innerHTML.matchAll(/class="now-card[^"]*" href="#\/read\/([^/]+)\/(\d+)"/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(cards, [['c', '1'], ['a', '4']]);
+  assert.match(s.root.innerHTML, /class="mobile-resume[^"]*" href="#\/read\/c\/1"/);
+  const empty = setup();
+  await empty.context.renderShelf(empty.root);
+  assert.doesNotMatch(empty.root.innerHTML, /now-card|mobile-resume/);
+});
+
+test('the retired spine code is gone with the spines', () => {
+  assert.ok(!readdirSync(new URL('../app/web/js/', import.meta.url)).includes('spinecolor.js'), '书脊取色模块已随书脊一起下线');
+  assert.doesNotMatch(source, /dominantColor|fitCoverArt|spineHtml/);
 });
 
 test('a failed whole-book annotation request resolves false and can be retried', async () => {
