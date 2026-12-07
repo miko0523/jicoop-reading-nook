@@ -1,6 +1,7 @@
 // 纸书分页引擎单元测试：24 行网格、大字号自适应、插图整格占位、跨页划线切片、
-// 1100 字桶进度双向换算、首字锚点落回、缓存与异步分批分页。
+// 1100 字桶进度双向换算、首字锚点落回、缓存与异步分批分页；跨章原地卷页的纯逻辑。
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { placeAnnos, resolveParaMarks } from "../app/web/js/anno-locate.js";
 import {
@@ -13,8 +14,13 @@ import {
   fallbackGraphemeBoundaries,
   findPageByChar,
   graphemeBoundaries,
+  landingIndex,
   legacyPageToTargetChar,
   makeCacheKey,
+  neighborUsable,
+  PAPER_SERIF,
+  prefetchWanted,
+  readHash,
   pageFirstAnchor,
   pageToLegacyProgress,
   paginateIncremental,
@@ -340,4 +346,112 @@ test("progress gate deduplicates consecutive identical (ch, page) posts and allo
   assert.equal(gate.claim("book-a", 0, 1, { ch: 0, page: 1 }), false);
   // 换章：正常放行
   assert.equal(gate.claim("book-a", 1, 0, { ch: 0, page: 1 }), true);
+});
+
+/* ---------- 跨章原地卷页 ---------- */
+
+test("cross-chapter landing: next lands on page 0, prev lands on the last page (desktop: last spread's even left page)", () => {
+  assert.equal(landingIndex("next", false, 6), 0);
+  assert.equal(landingIndex("next", true, 7), 0);
+  assert.equal(landingIndex("prev", false, 6), 5);
+  assert.equal(landingIndex("prev", true, 7), 6); // 7 页：最后一个跨页是 [6, 空]
+  assert.equal(landingIndex("prev", true, 6), 4); // 6 页：最后一个跨页是 [4, 5]
+  assert.equal(landingIndex("prev", true, 1), 0);
+  assert.equal(landingIndex("prev", false, 0), 0);
+});
+
+test("neighbor is only used for an in-place flip when it was paginated on the current grid and has enough pages", () => {
+  const grid = computeGrid("m", 329, 648);
+  const other = computeGrid("l", 329, 648);
+  const one = [{ charStart: 0, charEnd: 10, slots: [] }];
+  const two = [...one, { charStart: 10, charEnd: 20, slots: [] }];
+  const nb = (over) => ({ ready: true, failed: false, grid, pages: two, complete: false, ...over });
+  assert.equal(neighborUsable(null, "next", false, grid), false);
+  assert.equal(neighborUsable(nb({ ready: false }), "next", false, grid), false, "还没排出第一屏");
+  assert.equal(neighborUsable(nb({ failed: true }), "next", false, grid), false, "取章失败");
+  assert.equal(neighborUsable(nb({ grid: other }), "next", false, grid), false, "字号/转屏后旧分页作废");
+  assert.equal(neighborUsable(nb({ pages: [] }), "next", false, grid), false);
+  // 往后翻：手机有第一页就够；双页要第一个跨页（2 页）或整章已排完（只有 1 页的短章）
+  assert.equal(neighborUsable(nb({ pages: one }), "next", false, grid), true);
+  assert.equal(neighborUsable(nb({ pages: one }), "next", true, grid), false);
+  assert.equal(neighborUsable(nb({ pages: one, complete: true }), "next", true, grid), true);
+  assert.equal(neighborUsable(nb({ pages: two }), "next", true, grid), true);
+  // 往前翻：要落最后一页，必须整章排完
+  assert.equal(neighborUsable(nb({ complete: false }), "prev", false, grid), false);
+  assert.equal(neighborUsable(nb({ complete: true }), "prev", false, grid), true);
+});
+
+test("prefetch fires near the chapter end (after pagination completes) and on the first pages, never past the book edges", () => {
+  const base = { pageCount: 8, complete: true, desktop: false, ch: 1, chapterCount: 3 };
+  assert.deepEqual(prefetchWanted({ ...base, curIdx: 3 }), { next: false, prev: false });
+  assert.deepEqual(prefetchWanted({ ...base, curIdx: 5 }), { next: true, prev: false });
+  assert.deepEqual(prefetchWanted({ ...base, curIdx: 7, complete: false }), { next: false, prev: false }, "本章没排完不知道哪页是末页");
+  assert.deepEqual(prefetchWanted({ ...base, curIdx: 0 }), { next: false, prev: true });
+  assert.deepEqual(prefetchWanted({ ...base, curIdx: 4, desktop: true }), { next: true, prev: false }, "双页提前一个跨页");
+  assert.deepEqual(prefetchWanted({ ...base, ch: 0, curIdx: 0 }).prev, false, "第一章没有上一章");
+  assert.deepEqual(prefetchWanted({ ...base, ch: 2, curIdx: 7 }).next, false, "最后一章没有下一章");
+  assert.deepEqual(prefetchWanted({ ...base, pageCount: 2, curIdx: 0 }), { next: true, prev: true }, "短章两头都取");
+});
+
+test("a prefetched neighbor paginated with the same flow lands exactly on the pages a full remount would show", async () => {
+  // 模拟：上一章整章排完 → 往前翻落最后一页；下一章只排出第一屏也能往后翻落第 1 页
+  clearPageCache();
+  const grid = computeGrid("m", 329, 270); // 10 行一页
+  const measureLines = mockMeasure(20);
+  const prevParas = Array.from({ length: 6 }, (_, i) => `上一章第${i + 1}段`.padEnd(70, "云"));
+  const nextParas = Array.from({ length: 30 }, (_, i) => `下一章第${i + 1}段`.padEnd(70, "雨"));
+  const run = (paras, ch, targetChar) => new Promise((resolve) => {
+    const flow = buildChapterFlow({ chapterLabel: `第 ${ch + 1} 章`, heading: "测试", paras, figs: [], banner: null, openerRows: 3, grid });
+    const nb = { ready: false, complete: false, pages: [], grid, failed: false };
+    const key = makeCacheKey({ slug: "x", ch, grid, paras, computedFontFamily: PAPER_SERIF, computedLineHeight: "27px" });
+    paginateIncremental({
+      cacheKey: key, flow, grid, measureLines, targetChar, bufferPages: 1, sliceMs: 1,
+      onReady(snap, _i, done) { nb.pages = snap; nb.complete = done; nb.ready = true; if (ch === 2) resolve({ nb, key, flow }); },
+      onDone(full) { nb.pages = full; nb.complete = true; if (ch !== 2) resolve({ nb, key, flow }); },
+    });
+  });
+  const prev = await run(prevParas, 0, Number.MAX_SAFE_INTEGER);
+  assert.equal(neighborUsable(prev.nb, "prev", false, grid), true);
+  const full = paginateSync({ flow: prev.flow, grid, measureLines });
+  assert.equal(landingIndex("prev", false, prev.nb.pages.length), full.length - 1);
+  assert.deepEqual(prev.nb.pages[prev.nb.pages.length - 1], full[full.length - 1], "落脚页与整页重挂后 end=1 落到的末页逐格一致");
+
+  const next = await run(nextParas, 2, 0);
+  assert.equal(neighborUsable(next.nb, "next", false, grid), true, "只排出第一屏就能往后卷");
+  assert.equal(next.nb.pages[0].charStart, 0);
+  assert.ok(next.nb.pages[0].slots.some((s) => s.type === "opener"), "下一章第 1 页带章首标题");
+});
+
+test("readHash matches reader.js goChapter format so back/forward and refresh resolve the same route", () => {
+  assert.equal(readHash("abc", 3), "#/read/abc/3");
+  assert.equal(readHash("示例 书", 0), `#/read/${encodeURIComponent("示例 书")}/0`);
+});
+
+test("paper.css --paper-song and the measurer's PAPER_SERIF are the same system serif stack; no bundled web font", () => {
+  const css = readFileSync(new URL("../app/web/css/paper.css", import.meta.url), "utf8");
+  const m = /--paper-song:\s*([^;]+);/.exec(css);
+  assert.ok(m, "paper.css 里找不到 --paper-song");
+  assert.equal(m[1].trim(), PAPER_SERIF);
+  const fams = PAPER_SERIF.split(",").map((s) => s.trim().replace(/"/g, ""));
+  assert.deepEqual(fams.slice(0, 2), ["Songti SC", "STSong"]);
+  assert.equal(fams[fams.length - 1], "serif");
+  assert.doesNotMatch(css, /@font-face/);
+});
+
+test("paper reader wires in-place chapter switching through reader.js (pushState, not a hash route)", () => {
+  const reader = readFileSync(new URL("../app/web/js/reader.js", import.meta.url), "utf8");
+  const paper = readFileSync(new URL("../app/web/js/paper-reader.js", import.meta.url), "utf8");
+  assert.match(reader, /loadChapter: loadChapterData/);
+  assert.match(reader, /onChapterChange: onPaperChapterChange/);
+  assert.match(reader, /history\.pushState\(history\.state, "", readHash\(slug, info\.ch\)\)/);
+  // 换章成功路径不走 goChapter（那会改 hash → 路由整页重挂）；goChapter 只在 stepNext/PrevChapter 兜底里
+  const sw = paper.slice(paper.indexOf("function switchChapter("), paper.indexOf("/* ---------- 手机端跟手卷页状态机"));
+  assert.ok(sw.length > 100);
+  assert.doesNotMatch(sw.replace(/stepNextChapter\(\)|stepPrevChapter\(\)/g, ""), /goChapter\(/);
+});
+
+test("public build keeps the synthesized flip sound and ships no audio file or web-font loader", () => {
+  const paper = readFileSync(new URL("../app/web/js/paper-reader.js", import.meta.url), "utf8");
+  assert.match(paper, /from "\.\/flip-sound\.js\?v=/);
+  assert.doesNotMatch(paper, /paper-sound\.js|webfont|\.mp3/);
 });

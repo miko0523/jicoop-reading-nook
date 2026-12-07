@@ -1,0 +1,48 @@
+/* 读书角 · 纸书加载态与首帧（单独一张，跟在 paper.css 后合包；只在纸书设置下生效，默认模式零影响） */
+
+/* 纸书加载态（整页挂载时：目录跳章、刷新、首次打开、后退前进、相邻章没备好时的兜底跳转）：
+   外框与阅读页同一套（手机单页纸 / 电脑书桌摊开的书），提示字用纸书宋体与墨色，放在版心起头处 */
+.paper-root .paper-loading-hint {
+  font-family: var(--paper-song);
+  font-size: var(--paper-fs);
+  line-height: var(--paper-lh);
+  letter-spacing: .18em;
+  color: var(--paper-text-mute);
+  padding-top: 4px;
+  animation: paperLoadingBreath 1.6s ease-in-out infinite alternate;
+}
+@keyframes paperLoadingBreath { from { opacity: .45; } to { opacity: .9; } }
+.paper-root.paper-loading .page-viewport { justify-content: flex-start; padding-top: 28px; }
+/* 电脑加载态：书的尺寸按阅读页 measureViewportGrid 同一口径用 CSS 先算出来（阅读页挂上后由 JS 精确设置），
+   免得加载态的书比真书大一圈、位置一跳 */
+.paper-root.paper-loading {
+  --desk-book-h: clamp(560px, calc(100vh - 76px), 780px);
+  --desk-spread-w: clamp(560px, calc(100vw - 628px), 786px);
+  --desk-half-w: calc(var(--desk-spread-w) / 2);
+}
+@media (max-width: 1360px) {
+  .paper-root.paper-loading { --desk-spread-w: clamp(560px, calc(100vw - 500px), 786px); }
+}
+.paper-root.paper-loading .spread-subhint { visibility: hidden; }
+
+/* 首次打开 / 刷新到阅读页、脚本还没跑起来时（boot.js 按本机设置提前挂 data-paper-boot）：
+   直接给纸书底色纸纹、藏掉默认顶栏，「开门中」提示也换成纸书字与墨色，不先闪一帧默认主题 */
+:root[data-page-style="paper"][data-paper-boot] body {
+  background-color: var(--paper-bg-page);
+  background-image: var(--paper-grain-img);
+  background-size: 320px 320px;
+  color: var(--paper-text-main);
+}
+@media (min-width: 1024px) {
+  :root[data-page-style="paper"][data-paper-boot] body { background: var(--paper-desk-bg); }
+}
+:root[data-page-style="paper"][data-paper-boot] #nav { display: none; }
+:root[data-page-style="paper"][data-paper-boot] #app > .loading {
+  font-family: var(--paper-song);
+  font-size: 15px;
+  line-height: 27px;
+  letter-spacing: .18em;
+  text-transform: none;
+  color: var(--paper-text-mute);
+  padding: calc(env(safe-area-inset-top, 0px) + 76px) 28px 0;
+}

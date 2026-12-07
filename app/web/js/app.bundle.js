@@ -2141,6 +2141,28 @@ function paginateIncremental({
     }
   };
 }
+function landingIndex(dir, desktop, pageCount) {
+  if (dir !== "prev" || pageCount <= 0) return 0;
+  const last = pageCount - 1;
+  return desktop ? last - last % 2 : last;
+}
+function neighborUsable(nb, dir, desktop, grid) {
+  if (!nb || nb.failed || !nb.ready || nb.grid !== grid) return false;
+  const n = Array.isArray(nb.pages) ? nb.pages.length : 0;
+  if (!n) return false;
+  if (dir === "prev") return !!nb.complete;
+  return desktop ? n >= 2 || !!nb.complete : true;
+}
+function prefetchWanted({ curIdx, pageCount, complete, desktop, ch, chapterCount }) {
+  const tail = desktop ? 4 : 3;
+  return {
+    next: ch + 1 < chapterCount && !!complete && pageCount > 0 && curIdx >= pageCount - tail,
+    prev: ch > 0 && pageCount > 0 && curIdx <= 1
+  };
+}
+function readHash(slug, ch) {
+  return `#/read/${encodeURIComponent(slug)}/${ch}`;
+}
 function createDomMeasurer(grid) {
   const box = document.createElement("div");
   box.setAttribute("aria-hidden", "true");
@@ -2309,26 +2331,322 @@ function playFlipSound({ volume = 0.55 } = {}) {
   }
 }
 
-// app/web/js/paper-reader.js?v=v1
-var SESSION_CHAR_LIMIT = 32;
-var sessionCharMap = /* @__PURE__ */ new Map();
-function rememberSessionChar(slug, ch, charPos) {
-  if (!Number.isFinite(charPos) || charPos < 0) return;
-  const key = `${slug}:${ch}`;
-  if (sessionCharMap.has(key)) sessionCharMap.delete(key);
-  sessionCharMap.set(key, charPos);
-  if (sessionCharMap.size > SESSION_CHAR_LIMIT) {
-    sessionCharMap.delete(sessionCharMap.keys().next().value);
+// app/web/js/paper-curl.js?v=v1
+function clipRectByHalfPlane(w, h, mx, my, nx, ny) {
+  const rect = [[0, 0], [w, 0], [w, h], [0, h]];
+  const out = [];
+  for (let i = 0; i < rect.length; i++) {
+    const a = rect[i], b = rect[(i + 1) % rect.length];
+    const da = (a[0] - mx) * nx + (a[1] - my) * ny;
+    const db = (b[0] - mx) * nx + (b[1] - my) * ny;
+    if (da >= 0) out.push(a);
+    if (da >= 0 && db < 0 || da < 0 && db >= 0) {
+      const t = da / (da - db);
+      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
   }
+  return out;
 }
-function recallSessionChar(slug, ch) {
-  const key = `${slug}:${ch}`;
-  return sessionCharMap.has(key) ? sessionCharMap.get(key) : null;
+function polyToCss(pts) {
+  if (!pts.length) return "polygon(0 0, 0 0, 0 0)";
+  return "polygon(" + pts.map((p) => `${p[0].toFixed(2)}px ${p[1].toFixed(2)}px`).join(", ") + ")";
 }
-function playFlipSound2() {
-  if (getSettings().flipSound === "off") return;
-  playFlipSound();
+function drawMobileCurl(els, W, H, fx, fy, startY, night) {
+  const { front: mCurlFront, backPlane: mCurlBackPlane, underShadow: mCurlUnderShadow, frontEdge: mCurlFrontEdge, backShade: mCurlBackShade } = els;
+  const clampedX = Math.max(0, Math.min(W, fx));
+  const t = (W - clampedX) / W;
+  let px = W - 2 * W * (0.52 * t + 0.48 * t * t);
+  const lift = Math.max(0, (startY - fy) * 0.72) + Math.sin(Math.min(1, t) * Math.PI) * 34;
+  let py = H - Math.max(8 * Math.min(1, t * 4), Math.min(H * 0.44, lift));
+  const maxDiag = Math.hypot(W, H) - 1;
+  const dTop = Math.hypot(px, py);
+  if (dTop > maxDiag) {
+    const k = maxDiag / dTop;
+    px *= k;
+    py *= k;
+  }
+  if (py > H - 0.5) py = H - 0.5;
+  if (px > W - 1.5) px = W - 1.5;
+  const vx = px - W, vy = py - H, len = Math.hypot(vx, vy);
+  if (len < 1.5) {
+    mCurlFront.style.clipPath = "none";
+    mCurlBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
+    mCurlUnderShadow.style.opacity = "0";
+    mCurlFrontEdge.style.opacity = "0";
+    return t;
+  }
+  const nx = vx / len, ny = vy / len, mx = (W + px) * 0.5, my = (H + py) * 0.5;
+  mCurlFront.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, nx, ny));
+  const a = 1 - 2 * nx * nx, b = -2 * nx * ny, d = 1 - 2 * ny * ny, dot = mx * nx + my * ny;
+  mCurlBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, -nx, -ny));
+  mCurlBackPlane.style.transform = `matrix(${a.toFixed(6)},${b.toFixed(6)},${b.toFixed(6)},${d.toFixed(6)},${(2 * dot * nx).toFixed(2)},${(2 * dot * ny).toFixed(2)})`;
+  const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
+  const s = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
+  const castW = Math.round(32 + 34 * s);
+  const underAlpha = (night ? 0.62 : 0.36) * Math.min(1, s * 1.4);
+  mCurlUnderShadow.style.opacity = "1";
+  mCurlUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
+  mCurlUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "38,26,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "38,26,12"},${(underAlpha * 0.42).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
+  const frontAlpha = (night ? 0.24 : 0.1) * s;
+  mCurlFrontEdge.style.opacity = "1";
+  mCurlFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1200px)`;
+  mCurlFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "48,34,18"},${frontAlpha.toFixed(3)}) 0px, transparent 16px)`;
+  const curlDepth = Math.max(26, Math.min(145, len * 0.48));
+  mCurlBackShade.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
+  mCurlBackShade.style.background = !night ? `linear-gradient(90deg, rgba(48,36,20,${(0.24 * s + 0.05).toFixed(3)}) 0px, rgba(255,253,246,${(0.46 * s + 0.08).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(255,252,244,${(0.16 * s).toFixed(3)}) ${Math.round(curlDepth * 0.62)}px, rgba(58,42,22,${(0.12 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(58,42,22,${(0.05 * s).toFixed(3)}) 100%)` : `linear-gradient(90deg, rgba(0,0,0,${(0.44 * s + 0.08).toFixed(3)}) 0px, rgba(242,232,212,${(0.1 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.3)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.64)}px, rgba(0,0,0,${(0.22 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(0,0,0,${(0.12 * s).toFixed(3)}) 100%)`;
+  return t;
 }
+function drawSpreadCurl(els, dir, SP_W, SP_H, fx, fy, startY, night) {
+  const { front: dFront, backPlane: dBackPlane, underShadow: dUnderShadow, frontEdge: dFrontEdge, backShade: dBackShade } = els;
+  const SPREAD_W = SP_W * 2;
+  const clampedX = Math.max(0, Math.min(SPREAD_W, fx));
+  if (dir === "next") {
+    const u2 = (SPREAD_W - clampedX) / SPREAD_W;
+    let px2 = clampedX - SP_W;
+    const lift2 = Math.max(0, (startY - fy) * 0.65) + Math.sin(u2 * Math.PI) * 42;
+    let py2 = SP_H - Math.max(6 * Math.min(1, u2 * 5), Math.min(SP_H * 0.42, lift2));
+    const dBot2 = Math.hypot(px2, py2 - SP_H);
+    if (dBot2 > SP_W - 0.5) {
+      const k = (SP_W - 0.5) / dBot2;
+      px2 *= k;
+      py2 = SP_H + (py2 - SP_H) * k;
+    }
+    const maxDiag2 = Math.hypot(SP_W, SP_H) - 1;
+    const dTop2 = Math.hypot(px2, py2);
+    if (dTop2 > maxDiag2) {
+      const k = maxDiag2 / dTop2;
+      px2 *= k;
+      py2 *= k;
+    }
+    if (py2 > SP_H - 0.5) py2 = SP_H - 0.5;
+    if (px2 > SP_W - 1.5) px2 = SP_W - 1.5;
+    const vx2 = px2 - SP_W, vy2 = py2 - SP_H, len2 = Math.hypot(vx2, vy2);
+    if (len2 < 1.5) {
+      dFront.style.clipPath = "none";
+      dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
+      dUnderShadow.style.opacity = "0";
+      dFrontEdge.style.opacity = "0";
+      return u2;
+    }
+    const nx2 = vx2 / len2, ny2 = vy2 / len2, mx2 = (SP_W + px2) * 0.5, my2 = (SP_H + py2) * 0.5;
+    dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx2, my2, nx2, ny2));
+    dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx2, my2, nx2, -ny2));
+    const r112 = 1 - 2 * nx2 * nx2, r122 = -2 * nx2 * ny2, r212 = r122, r222 = 1 - 2 * ny2 * ny2;
+    const dot2 = mx2 * nx2 + my2 * ny2, rx2 = 2 * dot2 * nx2, ry2 = 2 * dot2 * ny2;
+    dBackPlane.style.transform = `matrix(${(-r112).toFixed(6)},${(-r212).toFixed(6)},${r122.toFixed(6)},${r222.toFixed(6)},${(SP_W + r112 * SP_W + rx2).toFixed(2)},${(r212 * SP_W + ry2).toFixed(2)})`;
+    const gmx = SP_W + mx2, gmy = my2;
+    const angleDeg2 = Math.atan2(-ny2, -nx2) * 180 / Math.PI;
+    const s2 = Math.sin(Math.max(0, Math.min(1, u2)) * Math.PI);
+    const castW2 = Math.round(36 + 38 * s2);
+    const underAlpha2 = (night ? 0.64 : 0.38) * Math.min(1, s2 * 1.45);
+    dUnderShadow.style.opacity = "1";
+    dUnderShadow.style.transform = `translate(${gmx.toFixed(1)}px,${gmy.toFixed(1)}px) rotate(${angleDeg2.toFixed(2)}deg) translate(0px,-1100px)`;
+    dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha2.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha2 * 0.44).toFixed(3)}) ${Math.round(castW2 * 0.44)}px, transparent ${castW2}px)`;
+    const frontAlpha2 = (night ? 0.24 : 0.11) * s2;
+    dFrontEdge.style.opacity = "1";
+    dFrontEdge.style.transform = `translate(${mx2.toFixed(1)}px,${my2.toFixed(1)}px) rotate(${(angleDeg2 + 180).toFixed(2)}deg) translate(0px,-1100px)`;
+    dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha2.toFixed(3)}) 0px, transparent 18px)`;
+    const bAngle2 = Math.atan2(-ny2, nx2) * 180 / Math.PI;
+    const curlDepth2 = Math.max(30, Math.min(155, len2 * 0.44));
+    dBackShade.style.transform = `translate(${(SP_W - mx2).toFixed(1)}px,${my2.toFixed(1)}px) rotate(${bAngle2.toFixed(2)}deg) translate(0px,-1100px)`;
+    dBackShade.style.background = !night ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s2 + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s2 + 0.06).toFixed(3)}) ${Math.round(curlDepth2 * 0.26)}px, rgba(255,252,244,${(0.14 * s2).toFixed(3)}) ${Math.round(curlDepth2 * 0.6)}px, rgba(56,42,22,${(0.11 * s2).toFixed(3)}) ${Math.round(curlDepth2)}px, transparent ${Math.round(curlDepth2 * 1.45)}px)` : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s2 + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s2 + 0.02).toFixed(3)}) ${Math.round(curlDepth2 * 0.28)}px, rgba(242,232,212,${(0.03 * s2).toFixed(3)}) ${Math.round(curlDepth2 * 0.6)}px, rgba(0,0,0,${(0.2 * s2).toFixed(3)}) ${Math.round(curlDepth2)}px, transparent ${Math.round(curlDepth2 * 1.45)}px)`;
+    return u2;
+  }
+  const u = clampedX / SPREAD_W;
+  let px = clampedX;
+  const lift = Math.max(0, (startY - fy) * 0.65) + Math.sin(u * Math.PI) * 42;
+  let py = SP_H - Math.max(6 * Math.min(1, u * 5), Math.min(SP_H * 0.42, lift));
+  const dBot = Math.hypot(px - SP_W, py - SP_H);
+  if (dBot > SP_W - 0.5) {
+    const k = (SP_W - 0.5) / dBot;
+    px = SP_W + (px - SP_W) * k;
+    py = SP_H + (py - SP_H) * k;
+  }
+  const maxDiag = Math.hypot(SP_W, SP_H) - 1;
+  const dTop = Math.hypot(px - SP_W, py);
+  if (dTop > maxDiag) {
+    const k = maxDiag / dTop;
+    px = SP_W + (px - SP_W) * k;
+    py *= k;
+  }
+  if (py > SP_H - 0.5) py = SP_H - 0.5;
+  if (px < 1.5) px = 1.5;
+  const vx = px, vy = py - SP_H, len = Math.hypot(vx, vy);
+  if (len < 1.5) {
+    dFront.style.clipPath = "none";
+    dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
+    dUnderShadow.style.opacity = "0";
+    dFrontEdge.style.opacity = "0";
+    return u;
+  }
+  const nx = vx / len, ny = vy / len, mx = px * 0.5, my = (SP_H + py) * 0.5;
+  dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx, my, nx, ny));
+  dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx, my, nx, -ny));
+  const r11 = 1 - 2 * nx * nx, r12 = -2 * nx * ny, r21 = r12, r22 = 1 - 2 * ny * ny;
+  const dot = mx * nx + my * ny, rx = 2 * dot * nx, ry = 2 * dot * ny;
+  dBackPlane.style.transform = `matrix(${(-r11).toFixed(6)},${(-r21).toFixed(6)},${r12.toFixed(6)},${r22.toFixed(6)},${(r11 * SP_W + rx).toFixed(2)},${(r21 * SP_W + ry).toFixed(2)})`;
+  const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
+  const s = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
+  const castW = Math.round(36 + 38 * s);
+  const underAlpha = (night ? 0.64 : 0.38) * Math.min(1, s * 1.45);
+  dUnderShadow.style.opacity = "1";
+  dUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1100px)`;
+  dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha * 0.44).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
+  const frontAlpha = (night ? 0.24 : 0.11) * s;
+  dFrontEdge.style.opacity = "1";
+  dFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1100px)`;
+  dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha.toFixed(3)}) 0px, transparent 18px)`;
+  const bAngle = Math.atan2(-ny, nx) * 180 / Math.PI;
+  const curlDepth = Math.max(30, Math.min(155, len * 0.44));
+  dBackShade.style.transform = `translate(${(SP_W - mx).toFixed(1)}px,${my.toFixed(1)}px) rotate(${bAngle.toFixed(2)}deg) translate(0px,-1100px)`;
+  dBackShade.style.background = !night ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s + 0.06).toFixed(3)}) ${Math.round(curlDepth * 0.26)}px, rgba(255,252,244,${(0.14 * s).toFixed(3)}) ${Math.round(curlDepth * 0.6)}px, rgba(56,42,22,${(0.11 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)` : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.6)}px, rgba(0,0,0,${(0.2 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`;
+  return u;
+}
+
+// app/web/js/paper-neighbors.js?v=v1
+function createNeighborStore({ slug, chapterCount, loadChapter, headRightOf, isAlive }) {
+  const slots = { next: null, prev: null };
+  const dataCache = /* @__PURE__ */ new Map();
+  function remember(ch, data) {
+    dataCache.set(ch, Promise.resolve(data));
+  }
+  function getChapterData(ch) {
+    if (!dataCache.has(ch)) {
+      const p = Promise.resolve().then(() => loadChapter(ch));
+      p.catch(() => dataCache.delete(ch));
+      dataCache.set(ch, p);
+    }
+    return dataCache.get(ch);
+  }
+  function dispose(nb) {
+    if (!nb) return;
+    nb.dead = true;
+    if (nb.paginator) {
+      nb.paginator.cancel();
+      nb.paginator = null;
+    }
+    if (nb.measurer) {
+      nb.measurer.dispose();
+      nb.measurer = null;
+    }
+  }
+  function drop() {
+    dispose(slots.next);
+    slots.next = null;
+    dispose(slots.prev);
+    slots.prev = null;
+  }
+  const alive = (nb) => isAlive() && !nb.dead && slots[nb.dir] === nb;
+  function paginate(nb, grid) {
+    nb.measurer = createDomMeasurer(grid);
+    const openerRows = nb.measurer.measureOpenerRows(nb.chapLabel, nb.heading);
+    const banner = nb.media && nb.media.banner ? nb.media.banner : null;
+    const flow = buildChapterFlow({
+      chapterLabel: nb.chapLabel,
+      heading: nb.heading,
+      paras: nb.paras,
+      figs: nb.figs,
+      banner,
+      openerRows,
+      grid
+    });
+    const cacheKey = makeCacheKey({
+      slug,
+      ch: nb.ch,
+      grid,
+      paras: nb.paras,
+      banner,
+      figs: nb.figs,
+      computedFontFamily: nb.measurer.computedFontFamily,
+      computedLineHeight: nb.measurer.computedLineHeight
+    });
+    nb.paginator = paginateIncremental({
+      cacheKey,
+      flow,
+      grid,
+      measureLines: nb.measurer.measureLines,
+      targetChar: nb.dir === "prev" ? Number.MAX_SAFE_INTEGER : 0,
+      // 往前翻要末页：整章排完才 ready
+      bufferPages: 1,
+      sliceMs: 8,
+      onReady(snap, _idx, isDone) {
+        if (!alive(nb)) return;
+        nb.pages = snap;
+        nb.complete = isDone;
+        nb.ready = true;
+      },
+      onProgress(snap) {
+        if (alive(nb)) nb.pages = snap;
+      },
+      onDone(full) {
+        if (nb.measurer) {
+          nb.measurer.dispose();
+          nb.measurer = null;
+        }
+        nb.paginator = null;
+        if (!alive(nb)) return;
+        nb.pages = full;
+        nb.complete = true;
+        nb.ready = true;
+      }
+    });
+  }
+  function ensure(dir, ch, grid) {
+    if (typeof loadChapter !== "function" || !grid) return null;
+    const target = dir === "next" ? ch + 1 : ch - 1;
+    if (target < 0 || target >= chapterCount) return null;
+    const have = slots[dir];
+    if (have && have.ch === target && have.grid === grid && !have.failed) return have;
+    dispose(have);
+    const nb = { dir, ch: target, grid, pages: [], complete: false, ready: false, failed: false, dead: false, paginator: null, measurer: null, marks: null };
+    slots[dir] = nb;
+    getChapterData(target).then((data) => {
+      if (!alive(nb)) return;
+      Object.assign(nb, {
+        paras: data.paras,
+        figs: data.figs,
+        media: data.media || null,
+        mediaP: data.mediaP,
+        heading: data.heading,
+        chapLabel: data.chapLabel,
+        headR: headRightOf(data.heading, data.chapLabel)
+      });
+      try {
+        paginate(nb, grid);
+      } catch (err) {
+        nb.failed = true;
+        console.warn(`[纸书模式] 第 ${target + 1} 章预分页失败，到章界时退回整页跳转：`, err);
+      }
+    }).catch((err) => {
+      nb.failed = true;
+      console.warn(`[纸书模式] 第 ${target + 1} 章预取失败，到章界时退回整页跳转：`, err && err.message ? err.message : err);
+    });
+    return nb;
+  }
+  function ready(dir, desktop, grid) {
+    const nb = slots[dir];
+    return neighborUsable(nb, dir, desktop, grid) ? nb : null;
+  }
+  function isCurrent(nb) {
+    return !!nb && !nb.dead && slots[nb.dir] === nb;
+  }
+  function adopt(nb) {
+    slots[nb.dir] = null;
+    drop();
+    if (nb.paginator) {
+      nb.paginator.cancel();
+      nb.paginator = null;
+    }
+    if (nb.measurer) {
+      nb.measurer.dispose();
+      nb.measurer = null;
+    }
+    return nb;
+  }
+  return { remember, ensure, ready, isCurrent, adopt, drop };
+}
+
+// app/web/js/paper-marks.js?v=v1
 function tint(hex, alpha) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));
   if (!m) return hex;
@@ -2358,24 +2676,26 @@ function renderSlicedPara(paraText, marks, start, end) {
   if (pos < slice.length) out += esc(slice.slice(pos));
   return out;
 }
-function clipRectByHalfPlane(w, h, mx, my, nx, ny) {
-  const rect = [[0, 0], [w, 0], [w, h], [0, h]];
-  const out = [];
-  for (let i = 0; i < rect.length; i++) {
-    const a = rect[i], b = rect[(i + 1) % rect.length];
-    const da = (a[0] - mx) * nx + (a[1] - my) * ny;
-    const db = (b[0] - mx) * nx + (b[1] - my) * ny;
-    if (da >= 0) out.push(a);
-    if (da >= 0 && db < 0 || da < 0 && db >= 0) {
-      const t = da / (da - db);
-      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
-    }
+
+// app/web/js/paper-reader.js?v=v1
+var SESSION_CHAR_LIMIT = 32;
+var sessionCharMap = /* @__PURE__ */ new Map();
+function rememberSessionChar(slug, ch, charPos) {
+  if (!Number.isFinite(charPos) || charPos < 0) return;
+  const key = `${slug}:${ch}`;
+  if (sessionCharMap.has(key)) sessionCharMap.delete(key);
+  sessionCharMap.set(key, charPos);
+  if (sessionCharMap.size > SESSION_CHAR_LIMIT) {
+    sessionCharMap.delete(sessionCharMap.keys().next().value);
   }
-  return out;
 }
-function polyToCss(pts) {
-  if (!pts.length) return "polygon(0 0, 0 0, 0 0)";
-  return "polygon(" + pts.map((p) => `${p[0].toFixed(2)}px ${p[1].toFixed(2)}px`).join(", ") + ")";
+function recallSessionChar(slug, ch) {
+  const key = `${slug}:${ch}`;
+  return sessionCharMap.has(key) ? sessionCharMap.get(key) : null;
+}
+function playFlipSound2() {
+  if (getSettings().flipSound === "off") return;
+  playFlipSound();
 }
 async function waitForFonts(ms = 1500) {
   if (!document.fonts || !document.fonts.ready) return;
@@ -2417,7 +2737,9 @@ function mountPaperReader({
   onOpenSettings,
   onOpenToc,
   onOpenPanelSheet,
-  onFallback
+  onFallback,
+  loadChapter,
+  onChapterChange
 }) {
   let disposed = false;
   let failed = false;
@@ -2454,7 +2776,16 @@ function mountPaperReader({
   armFlipSound();
   const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
   const isNight = () => getSettings().paperTheme === "night";
-  const rightHeadTitle = heading === book.title ? chapLabel : heading;
+  const headRightOf = (h, label) => h === book.title ? label : h;
+  let rightHeadTitle = headRightOf(heading, chapLabel);
+  const nbStore = createNeighborStore({
+    slug,
+    chapterCount: book.chapters.length,
+    loadChapter,
+    headRightOf,
+    isAlive: () => !disposed && !failed
+  });
+  nbStore.remember(ch, { paras, figs, media: null, mediaP, heading, chapLabel });
   const legend = `<span class="legend">${legendHtml()}</span>`;
   const tocLis = book.chapters.map((t, i) => `<li class="${i === ch ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}</span>${chapterDateLabel(book, i) ? `<span class="d">${esc(chapterDateLabel(book, i))}</span>` : ""}</li>`).join("");
   function hudTabsHtml() {
@@ -2466,15 +2797,26 @@ function mountPaperReader({
       <button type="button" data-hud-act="highlight" class="${has("highlight") ? "has" : ""}">划线 ${n("highlight")}</button>
       <button type="button" data-hud-act="thought" class="${has("thought") ? "has" : ""}">想法 ${n("thought")}</button>`;
   }
-  function buildMarksMap() {
-    paraMarksCache = /* @__PURE__ */ new Map();
-    const placed = placeAnnos(store.annos[slug]?.[ch]?.annos || [], paras);
-    for (let i = 0; i < paras.length; i++) {
-      const m = resolveParaMarks(paras[i], placed, i);
-      if (m.length) paraMarksCache.set(i, m);
+  function marksFor(c, ps) {
+    const map = /* @__PURE__ */ new Map();
+    const placed = placeAnnos(store.annos[slug]?.[c]?.annos || [], ps);
+    for (let i = 0; i < ps.length; i++) {
+      const m = resolveParaMarks(ps[i], placed, i);
+      if (m.length) map.set(i, m);
     }
+    return map;
+  }
+  function buildMarksMap() {
+    paraMarksCache = marksFor(ch, paras);
   }
   buildMarksMap();
+  function curSrc() {
+    return { ch, paras, pages, marks: paraMarksCache, headR: rightHeadTitle, complete: paginationComplete };
+  }
+  function nbSrc(nb) {
+    if (!nb.marks) nb.marks = marksFor(nb.ch, nb.paras);
+    return { ch: nb.ch, paras: nb.paras, pages: nb.pages, marks: nb.marks, headR: nb.headR, complete: nb.complete };
+  }
   root2.innerHTML = `
     <div class="paper-root">
       <!-- 手机端：单页纸书 + 跟手卷页 + 两层悬浮 HUD -->
@@ -2580,22 +2922,22 @@ function mountPaperReader({
   const dHintText = root2.querySelector("#dHintText");
   const dBtnPrev = root2.querySelector("#dBtnPrev");
   const dBtnNext = root2.querySelector("#dBtnNext");
-  const dPanelHost = root2.querySelector("#dPanelHost");
+  let dPanelHost = root2.querySelector("#dPanelHost");
   const dAudioSlot = root2.querySelector("#dAudioSlot");
   const dBtnTheme = root2.querySelector("#dBtnTheme");
   const dBtnSound = root2.querySelector("#dBtnSound");
   const popEl = root2.querySelector("#paperPop");
   attachScrollReveal(dToc);
-  function buildGhostHtml(pg) {
+  function buildGhostHtml(pg, src = curSrc()) {
     if (!pg || !pg.slots) return "";
     return pg.slots.map((s) => {
-      if (s.type === "para") return `<p class="${s.cont ? "cont" : ""}">${esc(paras[s.pi].slice(s.start, s.end))}</p>`;
+      if (s.type === "para") return `<p class="${s.cont ? "cont" : ""}">${esc(src.paras[s.pi].slice(s.start, s.end))}</p>`;
       return `<div style="height:${(s.rows || 1) * grid.lineHeight}px"></div>`;
     }).join("");
   }
-  function buildPageInnerHtml(pg, ghostPg) {
+  function buildPageInnerHtml(pg, ghostPg, src = curSrc()) {
     if (!pg) {
-      const hasNext = ch + 1 < book.chapters.length;
+      const hasNext = src.ch + 1 < book.chapters.length;
       return `<div class="paper-tail-blank"><div class="tail-orn">◇</div><div>本章完</div>${hasNext ? `<button type="button" class="tail-next" data-next-ch="1">前往下一章 →</button>` : ""}</div>`;
     }
     const openerSlot = pg.slots.find((s) => s.type === "opener");
@@ -2614,10 +2956,10 @@ function mountPaperReader({
       if (s.type === "empty") {
         return `<p class="empty">（本章为空）</p>`;
       }
-      const marks = paraMarksCache.get(s.pi) || [];
-      return `<p data-pi="${s.pi}" data-start="${s.start}" class="${s.cont ? "cont" : ""}">${renderSlicedPara(paras[s.pi], marks, s.start, s.end)}</p>`;
+      const marks = src.marks.get(s.pi) || [];
+      return `<p data-pi="${s.pi}" data-start="${s.start}" class="${s.cont ? "cont" : ""}">${renderSlicedPara(src.paras[s.pi], marks, s.start, s.end)}</p>`;
     }).join("");
-    const ghostHtml = ghostPg ? buildGhostHtml(ghostPg) : "";
+    const ghostHtml = ghostPg ? buildGhostHtml(ghostPg, src) : "";
     return `${ghostHtml ? `<div class="ghost-grid" aria-hidden="true" style="top:${ghostTop}px">${ghostHtml}</div>` : ""}<article class="front-prose">${bodyHtml}</article>`;
   }
   function syncFigMasksIn(container, hostSelector) {
@@ -2631,21 +2973,22 @@ function mountPaperReader({
       m.style.backgroundPosition = `${-Math.round(r.left - hr.left)}px ${-Math.round(r.top - hr.top)}px`;
     });
   }
-  function totalLabel() {
-    return paginationComplete ? `${pages.length}` : `${pages.length}+`;
+  function totalLabel(src = curSrc()) {
+    return src.complete ? `${src.pages.length}` : `${src.pages.length}+`;
   }
-  function buildSpreadPageNode(pgIdx, side) {
-    const pg = pgIdx >= 0 && pgIdx < pages.length ? pages[pgIdx] : null;
+  function buildSpreadPageNode(pgIdx, side, src = curSrc()) {
+    const pgs = src.pages;
+    const pg = pgIdx >= 0 && pgIdx < pgs.length ? pgs[pgIdx] : null;
     const ghostIdx = side === "left" ? pgIdx - 1 : pgIdx + 1;
-    const ghostPg = ghostIdx >= 0 && ghostIdx < pages.length ? pages[ghostIdx] : null;
+    const ghostPg = ghostIdx >= 0 && ghostIdx < pgs.length ? pgs[ghostIdx] : null;
     const el = document.createElement("div");
     el.className = "sp-page";
-    const headHtml = side === "left" ? `<span>${esc(book.title)}</span><span></span>` : `<span></span><span>${esc(rightHeadTitle)}</span>`;
-    const footText = pg ? `${pgIdx + 1} / ${totalLabel()}` : "";
+    const headHtml = side === "left" ? `<span>${esc(book.title)}</span><span></span>` : `<span></span><span>${esc(src.headR)}</span>`;
+    const footText = pg ? `${pgIdx + 1} / ${totalLabel(src)}` : "";
     el.innerHTML = `
       <div class="sp-head">${headHtml}</div>
       <div class="sp-line"></div>
-      <div class="sp-body"><div class="sp-grid-box">${buildPageInnerHtml(pg, ghostPg)}</div></div>
+      <div class="sp-body"><div class="sp-grid-box">${buildPageInnerHtml(pg, ghostPg, src)}</div></div>
       <div class="sp-foot"><span>${esc(footText)}</span></div>`;
     return el;
   }
@@ -2709,6 +3052,7 @@ function mountPaperReader({
         const id = pendingFlashId;
         if (flashMarkOnPage(id)) pendingFlashId = null;
       }
+      maybePrefetch();
     } catch (err) {
       triggerFallback(err);
     }
@@ -2768,6 +3112,98 @@ function mountPaperReader({
     toast("已经是最后一章了");
     return false;
   }
+  function maybePrefetch() {
+    if (disposed || failed || !grid || !pages.length) return;
+    const want = prefetchWanted({
+      curIdx: curPageIdx,
+      pageCount: pages.length,
+      complete: paginationComplete,
+      desktop: isDesktop(),
+      ch,
+      chapterCount: book.chapters.length
+    });
+    if (want.next) nbStore.ensure("next", ch, grid);
+    if (want.prev) nbStore.ensure("prev", ch, grid);
+  }
+  function readyNeighbor(dir) {
+    return nbStore.ready(dir, isDesktop(), grid);
+  }
+  function markTocCurrent() {
+    let curLi = null;
+    dToc.querySelectorAll("li[data-ch]").forEach((li) => {
+      const on = Number(li.dataset.ch) === ch;
+      li.classList.toggle("cur", on);
+      if (on) curLi = li;
+    });
+    if (curLi && dToc.clientHeight) {
+      const top = curLi.offsetTop - dToc.offsetTop;
+      if (top < dToc.scrollTop || top + curLi.offsetHeight > dToc.scrollTop + dToc.clientHeight) {
+        dToc.scrollTop = Math.max(0, top - dToc.clientHeight / 3);
+      }
+    }
+  }
+  function switchChapter(nb, landIdx) {
+    if (disposed || failed) return;
+    const dir = nb.dir;
+    if (!nbStore.isCurrent(nb) || !nb.pages.length) {
+      if (dir === "next") stepNextChapter();
+      else stepPrevChapter();
+      return;
+    }
+    try {
+      paginateGen++;
+      if (activePaginator) {
+        activePaginator.cancel();
+        activePaginator = null;
+      }
+      if (measurer) {
+        measurer.dispose();
+        measurer = null;
+      }
+      if (audioMount) {
+        audioMount.dispose();
+        audioMount = null;
+      }
+      mAudioSlot.innerHTML = "";
+      mAudioSlot.hidden = true;
+      dAudioSlot.innerHTML = "";
+      dAudioSlot.hidden = true;
+      popEl.hidden = true;
+      pendingSel = null;
+      nbStore.remember(ch, { paras, figs, media: mediaData, mediaP, heading, chapLabel });
+      nbStore.adopt(nb);
+      ch = nb.ch;
+      paras = nb.paras;
+      figs = nb.figs;
+      mediaP = nb.mediaP;
+      heading = nb.heading;
+      chapLabel = nb.chapLabel;
+      rightHeadTitle = nb.headR;
+      mediaData = nb.media || null;
+      pages = nb.pages;
+      paginationComplete = !!nb.complete;
+      curPageIdx = Math.max(0, Math.min(pages.length - 1, landIdx));
+      if (isDesktop()) curPageIdx -= curPageIdx % 2;
+      query = {};
+      pendingFlashId = null;
+      pendingJumpChar = null;
+      wantEndOfChapter = false;
+      lastAnchor = pageFirstAnchor(pages[curPageIdx]);
+      paraMarksCache = nb.marks || marksFor(ch, paras);
+      root2.querySelector("#mHeadR").textContent = rightHeadTitle;
+      markTocCurrent();
+      mHudTabs.innerHTML = hudTabsHtml();
+      if (panel) remountDeskPanel();
+      if (typeof onChapterChange === "function") {
+        onChapterChange({ ch, paras, figs, heading, chapLabel, mediaP });
+      }
+      renderCurrentView(false, true);
+      watchMedia();
+      if (!paginationComplete) runPagination(true);
+    } catch (err) {
+      triggerFallback(err);
+    }
+  }
   const mCurlStage = root2.querySelector("#mCurlStage");
   const mCurlUnder = root2.querySelector("#mCurlUnder");
   const mCurlUnderShadow = root2.querySelector("#mCurlUnderShadow");
@@ -2792,17 +3228,20 @@ function mountPaperReader({
     startedDrag: false,
     rafId: 0,
     w: 393,
-    h: 852
+    h: 852,
+    cross: null
+    // 跨章卷页时 = 相邻章 nb；章内为 null
   };
-  function buildMobileCloneCanvas(pgIdx) {
-    const pg = pages[pgIdx];
-    const ghostPg = pgIdx + 1 < pages.length ? pages[pgIdx + 1] : pgIdx > 0 ? pages[pgIdx - 1] : null;
+  function buildMobileCloneCanvas(pgIdx, src = curSrc()) {
+    const pgs = src.pages;
+    const pg = pgs[pgIdx];
+    const ghostPg = pgIdx + 1 < pgs.length ? pgs[pgIdx + 1] : pgIdx > 0 ? pgs[pgIdx - 1] : null;
     const wrap = document.createElement("div");
     wrap.className = "paper-book";
-    wrap.innerHTML = `<div class="folio-head"><span>${esc(book.title)}</span><span>${esc(rightHeadTitle)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel()}</span></div>`;
+    wrap.innerHTML = `<div class="folio-head"><span>${esc(book.title)}</span><span>${esc(src.headR)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg, src)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel(src)}</span></div>`;
     return wrap;
   }
-  function mountMobileCurl(topIdx, underIdx) {
+  function mountMobileCurl(topIdx, underIdx, topSrc = curSrc(), underSrc = curSrc()) {
     const pr = mobileEl.getBoundingClientRect();
     mCurl.w = pr.width || 393;
     mCurl.h = pr.height || 852;
@@ -2811,9 +3250,9 @@ function mountPaperReader({
     mCurlUnder.innerHTML = "";
     mCurlFrontPage.innerHTML = "";
     mCurlBackContent.innerHTML = "";
-    mCurlUnder.appendChild(buildMobileCloneCanvas(underIdx));
-    mCurlFrontPage.appendChild(buildMobileCloneCanvas(topIdx));
-    mCurlBackContent.appendChild(buildMobileCloneCanvas(topIdx));
+    mCurlUnder.appendChild(buildMobileCloneCanvas(underIdx, underSrc));
+    mCurlFrontPage.appendChild(buildMobileCloneCanvas(topIdx, topSrc));
+    mCurlBackContent.appendChild(buildMobileCloneCanvas(topIdx, topSrc));
     mCurlStage.hidden = false;
     syncFigMasksIn(mCurlStage, ".curl-page-canvas, .curl-back-plane");
   }
@@ -2822,58 +3261,17 @@ function mountPaperReader({
     mCurl.active = false;
     mCurl.animating = false;
     mCurl.startedDrag = false;
+    mCurl.cross = null;
     mCurlStage.hidden = true;
     mCurlUnder.innerHTML = "";
     mCurlFrontPage.innerHTML = "";
     mCurlBackContent.innerHTML = "";
   }
+  const mCurlEls = { front: mCurlFront, backPlane: mCurlBackPlane, underShadow: mCurlUnderShadow, frontEdge: mCurlFrontEdge, backShade: mCurlBackShade };
   function renderMobileCurlAt(fx, fy, startY) {
-    const W = mCurl.w, H = mCurl.h;
-    const clampedX = Math.max(0, Math.min(W, fx));
-    const t = (W - clampedX) / W;
-    let px = W - 2 * W * (0.52 * t + 0.48 * t * t);
-    const lift = Math.max(0, (startY - fy) * 0.72) + Math.sin(Math.min(1, t) * Math.PI) * 34;
-    let py = H - Math.max(8 * Math.min(1, t * 4), Math.min(H * 0.44, lift));
-    const maxDiag = Math.hypot(W, H) - 1;
-    const dTop = Math.hypot(px, py);
-    if (dTop > maxDiag) {
-      const k = maxDiag / dTop;
-      px *= k;
-      py *= k;
-    }
-    if (py > H - 0.5) py = H - 0.5;
-    if (px > W - 1.5) px = W - 1.5;
-    const vx = px - W, vy = py - H, len = Math.hypot(vx, vy);
-    if (len < 1.5) {
-      mCurlFront.style.clipPath = "none";
-      mCurlBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-      mCurlUnderShadow.style.opacity = "0";
-      mCurlFrontEdge.style.opacity = "0";
-      return t;
-    }
-    const nx = vx / len, ny = vy / len, mx = (W + px) * 0.5, my = (H + py) * 0.5;
-    const night = isNight();
-    mCurlFront.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, nx, ny));
-    const a = 1 - 2 * nx * nx, b = -2 * nx * ny, d = 1 - 2 * ny * ny, dot = mx * nx + my * ny;
-    mCurlBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, -nx, -ny));
-    mCurlBackPlane.style.transform = `matrix(${a.toFixed(6)},${b.toFixed(6)},${b.toFixed(6)},${d.toFixed(6)},${(2 * dot * nx).toFixed(2)},${(2 * dot * ny).toFixed(2)})`;
-    const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
-    const s = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
-    const castW = Math.round(32 + 34 * s);
-    const underAlpha = (night ? 0.62 : 0.36) * Math.min(1, s * 1.4);
-    mCurlUnderShadow.style.opacity = "1";
-    mCurlUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "38,26,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "38,26,12"},${(underAlpha * 0.42).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
-    const frontAlpha = (night ? 0.24 : 0.1) * s;
-    mCurlFrontEdge.style.opacity = "1";
-    mCurlFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "48,34,18"},${frontAlpha.toFixed(3)}) 0px, transparent 16px)`;
-    const curlDepth = Math.max(26, Math.min(145, len * 0.48));
-    mCurlBackShade.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlBackShade.style.background = !night ? `linear-gradient(90deg, rgba(48,36,20,${(0.24 * s + 0.05).toFixed(3)}) 0px, rgba(255,253,246,${(0.46 * s + 0.08).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(255,252,244,${(0.16 * s).toFixed(3)}) ${Math.round(curlDepth * 0.62)}px, rgba(58,42,22,${(0.12 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(58,42,22,${(0.05 * s).toFixed(3)}) 100%)` : `linear-gradient(90deg, rgba(0,0,0,${(0.44 * s + 0.08).toFixed(3)}) 0px, rgba(242,232,212,${(0.1 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.3)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.64)}px, rgba(0,0,0,${(0.22 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(0,0,0,${(0.12 * s).toFixed(3)}) 100%)`;
-    return t;
+    return drawMobileCurl(mCurlEls, mCurl.w, mCurl.h, fx, fy, startY, isNight());
   }
-  function animateMobileCurlTo(targetFx, targetFy, commitIdx) {
+  function animateMobileCurlTo(targetFx, targetFy, commit) {
     mCurl.animating = true;
     const fx0 = mCurl.fx, fy0 = mCurl.fy, sy = mCurl.startY;
     const dur = Math.max(180, Math.min(340, Math.abs(targetFx - fx0) * 0.72));
@@ -2886,16 +3284,71 @@ function mountPaperReader({
       renderMobileCurlAt(mCurl.fx, mCurl.fy, sy);
       if (u < 1) mCurl.rafId = requestAnimationFrame(tick);
       else {
-        const shouldCommit = commitIdx !== null;
         unmountMobileCurl();
-        if (shouldCommit) {
-          curPageIdx = commitIdx;
+        if (typeof commit === "function") {
+          commit();
+          playFlipSound2();
+        } else if (commit !== null && commit !== void 0) {
+          curPageIdx = commit;
           renderCurrentView(false, true);
           playFlipSound2();
         }
       }
     }
     mCurl.rafId = requestAnimationFrame(tick);
+  }
+  function autoCurlMobileCross(dir, nb) {
+    if (mCurl.animating || mCurl.active) return;
+    if (mobileEl.classList.contains("hud-open")) setHud(false);
+    if (dir === "next") {
+      mountMobileCurl(curPageIdx, 0, curSrc(), nbSrc(nb));
+      const W = mCurl.w, H = mCurl.h;
+      mCurl.dir = "next";
+      mCurl.cross = nb;
+      mCurl.active = true;
+      mCurl.fx = W - 24;
+      mCurl.fy = H - 40;
+      mCurl.startY = H - 40;
+      renderMobileCurlAt(mCurl.fx, mCurl.fy, mCurl.startY);
+      animateMobileCurlTo(-6, H - 18, () => switchChapter(nb, 0));
+    } else {
+      const land = landingIndex("prev", false, nb.pages.length);
+      mountMobileCurl(land, curPageIdx, nbSrc(nb), curSrc());
+      const W = mCurl.w, H = mCurl.h;
+      mCurl.dir = "prev";
+      mCurl.cross = nb;
+      mCurl.active = true;
+      mCurl.fx = 24;
+      mCurl.fy = H - 40;
+      mCurl.startY = H - 40;
+      renderMobileCurlAt(mCurl.fx, mCurl.fy, mCurl.startY);
+      animateMobileCurlTo(W, H, () => switchChapter(nb, land));
+    }
+  }
+  function mobileNext() {
+    if (mCurl.animating || mCurl.active) return;
+    if (curPageIdx < pages.length - 1) {
+      curPageIdx++;
+      renderCurrentView(true);
+      playFlipSound2();
+      return;
+    }
+    if (!paginationComplete) return;
+    const nb = readyNeighbor("next");
+    if (nb) autoCurlMobileCross("next", nb);
+    else stepNextChapter();
+  }
+  function mobilePrev() {
+    if (mCurl.animating || mCurl.active) return;
+    if (curPageIdx > 0) {
+      curPageIdx--;
+      renderCurrentView(true);
+      playFlipSound2();
+      return;
+    }
+    const nb = ch > 0 ? readyNeighbor("prev") : null;
+    if (nb) autoCurlMobileCross("prev", nb);
+    else stepPrevChapter();
   }
   function setHud(open) {
     mobileEl.classList.toggle("hud-open", open);
@@ -2942,6 +3395,18 @@ function mountPaperReader({
         mCurl.dir = "prev";
         mCurl.startedDrag = mCurl.active = true;
         mountMobileCurl(curPageIdx - 1, curPageIdx);
+      } else if (dx < -3 && curPageIdx >= pages.length - 1 && paginationComplete && readyNeighbor("next")) {
+        const nb = readyNeighbor("next");
+        mCurl.dir = "next";
+        mCurl.cross = nb;
+        mCurl.startedDrag = mCurl.active = true;
+        mountMobileCurl(curPageIdx, 0, curSrc(), nbSrc(nb));
+      } else if (dx > 3 && curPageIdx === 0 && ch > 0 && readyNeighbor("prev")) {
+        const nb = readyNeighbor("prev");
+        mCurl.dir = "prev";
+        mCurl.cross = nb;
+        mCurl.startedDrag = mCurl.active = true;
+        mountMobileCurl(landingIndex("prev", false, nb.pages.length), curPageIdx, nbSrc(nb), curSrc());
       } else if (dx < -38 && curPageIdx >= pages.length - 1 && paginationComplete) {
         mCurl.pointerId = null;
         stepNextChapter();
@@ -2965,10 +3430,12 @@ function mountPaperReader({
     }
     if (mCurl.startedDrag && mCurl.active) {
       const t = Math.max(0, Math.min(1, (mCurl.w - mCurl.fx) / mCurl.w));
+      const nb = mCurl.cross;
       if (mCurl.dir === "next") {
-        t > 0.45 || mCurl.vx < -0.45 && t > 0.14 ? animateMobileCurlTo(-6, mCurl.h - 18, curPageIdx + 1) : animateMobileCurlTo(mCurl.w, mCurl.h, null);
+        t > 0.45 || mCurl.vx < -0.45 && t > 0.14 ? animateMobileCurlTo(-6, mCurl.h - 18, nb ? () => switchChapter(nb, 0) : curPageIdx + 1) : animateMobileCurlTo(mCurl.w, mCurl.h, null);
       } else {
-        t < 0.55 || mCurl.vx > 0.45 && t < 0.86 ? animateMobileCurlTo(mCurl.w, mCurl.h, curPageIdx - 1) : animateMobileCurlTo(-6, mCurl.h - 18, null);
+        const land = nb ? landingIndex("prev", false, nb.pages.length) : 0;
+        t < 0.55 || mCurl.vx > 0.45 && t < 0.86 ? animateMobileCurlTo(mCurl.w, mCurl.h, nb ? () => switchChapter(nb, land) : curPageIdx - 1) : animateMobileCurlTo(-6, mCurl.h - 18, null);
       }
       return;
     }
@@ -2980,19 +3447,9 @@ function mountPaperReader({
     }
     const r = paperBookEl.getBoundingClientRect();
     const ratio = (e.clientX - r.left) / r.width;
-    if (ratio < 0.25) {
-      if (curPageIdx > 0) {
-        curPageIdx--;
-        renderCurrentView(true);
-        playFlipSound2();
-      } else stepPrevChapter();
-    } else if (ratio > 0.75) {
-      if (curPageIdx < pages.length - 1) {
-        curPageIdx++;
-        renderCurrentView(true);
-        playFlipSound2();
-      } else if (paginationComplete) stepNextChapter();
-    } else {
+    if (ratio < 0.25) mobilePrev();
+    else if (ratio > 0.75) mobileNext();
+    else {
       setHud(true);
     }
   });
@@ -3009,20 +3466,8 @@ function mountPaperReader({
       onOpenPanelSheet(a ? annoKind(a) : "thought");
     }
   });
-  mBtnPrev.addEventListener("click", () => {
-    if (curPageIdx > 0) {
-      curPageIdx--;
-      renderCurrentView(true);
-      playFlipSound2();
-    } else stepPrevChapter();
-  });
-  mBtnNext.addEventListener("click", () => {
-    if (curPageIdx < pages.length - 1) {
-      curPageIdx++;
-      renderCurrentView(true);
-      playFlipSound2();
-    } else if (paginationComplete) stepNextChapter();
-  });
+  mBtnPrev.addEventListener("click", mobilePrev);
+  mBtnNext.addEventListener("click", mobileNext);
   root2.querySelector("#mBtnGear").addEventListener("click", onOpenSettings);
   mHudTabs.addEventListener("click", (e) => {
     const b = e.target.closest("[data-hud-act]");
@@ -3062,29 +3507,33 @@ function mountPaperReader({
     fx: 786,
     fy: 780,
     startedDrag: false,
-    rafId: 0
+    rafId: 0,
+    cross: null,
+    crossLand: 0
+    // 跨章卷页：相邻章 nb 与落脚左页
   };
-  function mountSpreadCurl(dir, fromLeft, toLeft) {
+  function mountSpreadCurl(dir, fromLeft, toLeft, toSrc = curSrc()) {
     spCurl.dir = dir;
     spCurl.fromLeft = fromLeft;
     spCurl.toLeft = toLeft;
+    const fromSrc = curSrc();
     dUnderLeft.innerHTML = "";
     dUnderRight.innerHTML = "";
     dFrontInner.innerHTML = "";
     dBackInner.innerHTML = "";
     dBackWrap.classList.toggle("dir-prev", dir === "prev");
     if (dir === "next") {
-      dUnderLeft.appendChild(buildSpreadPageNode(fromLeft, "left"));
-      dUnderRight.appendChild(buildSpreadPageNode(toLeft + 1, "right"));
+      dUnderLeft.appendChild(buildSpreadPageNode(fromLeft, "left", fromSrc));
+      dUnderRight.appendChild(buildSpreadPageNode(toLeft + 1, "right", toSrc));
       dFront.style.left = `${deskDims.halfW}px`;
-      dFrontInner.appendChild(buildSpreadPageNode(fromLeft + 1, "right"));
-      dBackInner.appendChild(buildSpreadPageNode(toLeft, "left"));
+      dFrontInner.appendChild(buildSpreadPageNode(fromLeft + 1, "right", fromSrc));
+      dBackInner.appendChild(buildSpreadPageNode(toLeft, "left", toSrc));
     } else {
-      dUnderLeft.appendChild(buildSpreadPageNode(toLeft, "left"));
-      dUnderRight.appendChild(buildSpreadPageNode(fromLeft + 1, "right"));
+      dUnderLeft.appendChild(buildSpreadPageNode(toLeft, "left", toSrc));
+      dUnderRight.appendChild(buildSpreadPageNode(fromLeft + 1, "right", fromSrc));
       dFront.style.left = "0px";
-      dFrontInner.appendChild(buildSpreadPageNode(fromLeft, "left"));
-      dBackInner.appendChild(buildSpreadPageNode(toLeft + 1, "right"));
+      dFrontInner.appendChild(buildSpreadPageNode(fromLeft, "left", fromSrc));
+      dBackInner.appendChild(buildSpreadPageNode(toLeft + 1, "right", toSrc));
     }
     dCurlStage.hidden = false;
     syncFigMasksIn(dCurlStage, ".sp-curl-under-left, .sp-curl-under-right, .sp-curl-front, .sp-curl-back-plane");
@@ -3094,119 +3543,18 @@ function mountPaperReader({
     spCurl.active = false;
     spCurl.animating = false;
     spCurl.startedDrag = false;
+    spCurl.cross = null;
     dCurlStage.hidden = true;
     dUnderLeft.innerHTML = "";
     dUnderRight.innerHTML = "";
     dFrontInner.innerHTML = "";
     dBackInner.innerHTML = "";
   }
+  const dCurlEls = { front: dFront, backPlane: dBackPlane, underShadow: dUnderShadow, frontEdge: dFrontEdge, backShade: dBackShade };
   function renderSpreadCurlAt(fx, fy, startY) {
-    const SP_W = deskDims.halfW, SP_H = deskDims.bookH, SPREAD_W = SP_W * 2;
-    const night = isNight();
-    const clampedX = Math.max(0, Math.min(SPREAD_W, fx));
-    if (spCurl.dir === "next") {
-      const u2 = (SPREAD_W - clampedX) / SPREAD_W;
-      let px2 = clampedX - SP_W;
-      const lift2 = Math.max(0, (startY - fy) * 0.65) + Math.sin(u2 * Math.PI) * 42;
-      let py2 = SP_H - Math.max(6 * Math.min(1, u2 * 5), Math.min(SP_H * 0.42, lift2));
-      const dBot2 = Math.hypot(px2, py2 - SP_H);
-      if (dBot2 > SP_W - 0.5) {
-        const k = (SP_W - 0.5) / dBot2;
-        px2 *= k;
-        py2 = SP_H + (py2 - SP_H) * k;
-      }
-      const maxDiag2 = Math.hypot(SP_W, SP_H) - 1;
-      const dTop2 = Math.hypot(px2, py2);
-      if (dTop2 > maxDiag2) {
-        const k = maxDiag2 / dTop2;
-        px2 *= k;
-        py2 *= k;
-      }
-      if (py2 > SP_H - 0.5) py2 = SP_H - 0.5;
-      if (px2 > SP_W - 1.5) px2 = SP_W - 1.5;
-      const vx2 = px2 - SP_W, vy2 = py2 - SP_H, len2 = Math.hypot(vx2, vy2);
-      if (len2 < 1.5) {
-        dFront.style.clipPath = "none";
-        dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-        dUnderShadow.style.opacity = "0";
-        dFrontEdge.style.opacity = "0";
-        return u2;
-      }
-      const nx2 = vx2 / len2, ny2 = vy2 / len2, mx2 = (SP_W + px2) * 0.5, my2 = (SP_H + py2) * 0.5;
-      dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx2, my2, nx2, ny2));
-      dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx2, my2, nx2, -ny2));
-      const r112 = 1 - 2 * nx2 * nx2, r122 = -2 * nx2 * ny2, r212 = r122, r222 = 1 - 2 * ny2 * ny2;
-      const dot2 = mx2 * nx2 + my2 * ny2, rx2 = 2 * dot2 * nx2, ry2 = 2 * dot2 * ny2;
-      dBackPlane.style.transform = `matrix(${(-r112).toFixed(6)},${(-r212).toFixed(6)},${r122.toFixed(6)},${r222.toFixed(6)},${(SP_W + r112 * SP_W + rx2).toFixed(2)},${(r212 * SP_W + ry2).toFixed(2)})`;
-      const gmx = SP_W + mx2, gmy = my2;
-      const angleDeg2 = Math.atan2(-ny2, -nx2) * 180 / Math.PI;
-      const s2 = Math.sin(Math.max(0, Math.min(1, u2)) * Math.PI);
-      const castW2 = Math.round(36 + 38 * s2);
-      const underAlpha2 = (night ? 0.64 : 0.38) * Math.min(1, s2 * 1.45);
-      dUnderShadow.style.opacity = "1";
-      dUnderShadow.style.transform = `translate(${gmx.toFixed(1)}px,${gmy.toFixed(1)}px) rotate(${angleDeg2.toFixed(2)}deg) translate(0px,-1100px)`;
-      dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha2.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha2 * 0.44).toFixed(3)}) ${Math.round(castW2 * 0.44)}px, transparent ${castW2}px)`;
-      const frontAlpha2 = (night ? 0.24 : 0.11) * s2;
-      dFrontEdge.style.opacity = "1";
-      dFrontEdge.style.transform = `translate(${mx2.toFixed(1)}px,${my2.toFixed(1)}px) rotate(${(angleDeg2 + 180).toFixed(2)}deg) translate(0px,-1100px)`;
-      dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha2.toFixed(3)}) 0px, transparent 18px)`;
-      const bAngle2 = Math.atan2(-ny2, nx2) * 180 / Math.PI;
-      const curlDepth2 = Math.max(30, Math.min(155, len2 * 0.44));
-      dBackShade.style.transform = `translate(${(SP_W - mx2).toFixed(1)}px,${my2.toFixed(1)}px) rotate(${bAngle2.toFixed(2)}deg) translate(0px,-1100px)`;
-      dBackShade.style.background = !night ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s2 + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s2 + 0.06).toFixed(3)}) ${Math.round(curlDepth2 * 0.26)}px, rgba(255,252,244,${(0.14 * s2).toFixed(3)}) ${Math.round(curlDepth2 * 0.6)}px, rgba(56,42,22,${(0.11 * s2).toFixed(3)}) ${Math.round(curlDepth2)}px, transparent ${Math.round(curlDepth2 * 1.45)}px)` : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s2 + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s2 + 0.02).toFixed(3)}) ${Math.round(curlDepth2 * 0.28)}px, rgba(242,232,212,${(0.03 * s2).toFixed(3)}) ${Math.round(curlDepth2 * 0.6)}px, rgba(0,0,0,${(0.2 * s2).toFixed(3)}) ${Math.round(curlDepth2)}px, transparent ${Math.round(curlDepth2 * 1.45)}px)`;
-      return u2;
-    }
-    const u = clampedX / SPREAD_W;
-    let px = clampedX;
-    const lift = Math.max(0, (startY - fy) * 0.65) + Math.sin(u * Math.PI) * 42;
-    let py = SP_H - Math.max(6 * Math.min(1, u * 5), Math.min(SP_H * 0.42, lift));
-    const dBot = Math.hypot(px - SP_W, py - SP_H);
-    if (dBot > SP_W - 0.5) {
-      const k = (SP_W - 0.5) / dBot;
-      px = SP_W + (px - SP_W) * k;
-      py = SP_H + (py - SP_H) * k;
-    }
-    const maxDiag = Math.hypot(SP_W, SP_H) - 1;
-    const dTop = Math.hypot(px - SP_W, py);
-    if (dTop > maxDiag) {
-      const k = maxDiag / dTop;
-      px = SP_W + (px - SP_W) * k;
-      py *= k;
-    }
-    if (py > SP_H - 0.5) py = SP_H - 0.5;
-    if (px < 1.5) px = 1.5;
-    const vx = px, vy = py - SP_H, len = Math.hypot(vx, vy);
-    if (len < 1.5) {
-      dFront.style.clipPath = "none";
-      dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-      dUnderShadow.style.opacity = "0";
-      dFrontEdge.style.opacity = "0";
-      return u;
-    }
-    const nx = vx / len, ny = vy / len, mx = px * 0.5, my = (SP_H + py) * 0.5;
-    dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx, my, nx, ny));
-    dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx, my, nx, -ny));
-    const r11 = 1 - 2 * nx * nx, r12 = -2 * nx * ny, r21 = r12, r22 = 1 - 2 * ny * ny;
-    const dot = mx * nx + my * ny, rx = 2 * dot * nx, ry = 2 * dot * ny;
-    dBackPlane.style.transform = `matrix(${(-r11).toFixed(6)},${(-r21).toFixed(6)},${r12.toFixed(6)},${r22.toFixed(6)},${(r11 * SP_W + rx).toFixed(2)},${(r21 * SP_W + ry).toFixed(2)})`;
-    const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
-    const s = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
-    const castW = Math.round(36 + 38 * s);
-    const underAlpha = (night ? 0.64 : 0.38) * Math.min(1, s * 1.45);
-    dUnderShadow.style.opacity = "1";
-    dUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1100px)`;
-    dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha * 0.44).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
-    const frontAlpha = (night ? 0.24 : 0.11) * s;
-    dFrontEdge.style.opacity = "1";
-    dFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1100px)`;
-    dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha.toFixed(3)}) 0px, transparent 18px)`;
-    const bAngle = Math.atan2(-ny, nx) * 180 / Math.PI;
-    const curlDepth = Math.max(30, Math.min(155, len * 0.44));
-    dBackShade.style.transform = `translate(${(SP_W - mx).toFixed(1)}px,${my.toFixed(1)}px) rotate(${bAngle.toFixed(2)}deg) translate(0px,-1100px)`;
-    dBackShade.style.background = !night ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s + 0.06).toFixed(3)}) ${Math.round(curlDepth * 0.26)}px, rgba(255,252,244,${(0.14 * s).toFixed(3)}) ${Math.round(curlDepth * 0.6)}px, rgba(56,42,22,${(0.11 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)` : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.6)}px, rgba(0,0,0,${(0.2 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`;
-    return u;
+    return drawSpreadCurl(dCurlEls, spCurl.dir, deskDims.halfW, deskDims.bookH, fx, fy, startY, isNight());
   }
-  function animateSpreadCurlTo(targetFx, targetFy, commitLeftIdx) {
+  function animateSpreadCurlTo(targetFx, targetFy, commit) {
     spCurl.animating = true;
     const fx0 = spCurl.fx, fy0 = spCurl.fy, sy = spCurl.startY;
     const dur = Math.max(190, Math.min(380, Math.abs(targetFx - fx0) * 0.55));
@@ -3219,10 +3567,12 @@ function mountPaperReader({
       renderSpreadCurlAt(spCurl.fx, spCurl.fy, sy);
       if (k < 1) spCurl.rafId = requestAnimationFrame(tick);
       else {
-        const shouldCommit = commitLeftIdx !== null;
         unmountSpreadCurl();
-        if (shouldCommit) {
-          curPageIdx = commitLeftIdx;
+        if (typeof commit === "function") {
+          commit();
+          playFlipSound2();
+        } else if (commit !== null && commit !== void 0) {
+          curPageIdx = commit;
           renderCurrentView(false, true);
           playFlipSound2();
         }
@@ -3231,9 +3581,9 @@ function mountPaperReader({
     spCurl.rafId = requestAnimationFrame(tick);
   }
   function flipSpreadNext() {
-    if (spCurl.animating) return;
+    if (spCurl.animating || spCurl.active) return;
+    const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (curPageIdx + 2 < pages.length) {
-      const W = deskDims.halfW * 2, H = deskDims.bookH;
       mountSpreadCurl("next", curPageIdx, curPageIdx + 2);
       spCurl.active = true;
       spCurl.fx = W - 24;
@@ -3241,13 +3591,25 @@ function mountPaperReader({
       spCurl.startY = H - 50;
       animateSpreadCurlTo(0, H - 12, curPageIdx + 2);
     } else if (paginationComplete) {
-      stepNextChapter();
+      const nb = readyNeighbor("next");
+      if (!nb) {
+        stepNextChapter();
+        return;
+      }
+      mountSpreadCurl("next", curPageIdx, 0, nbSrc(nb));
+      spCurl.cross = nb;
+      spCurl.crossLand = 0;
+      spCurl.active = true;
+      spCurl.fx = W - 24;
+      spCurl.fy = H - 50;
+      spCurl.startY = H - 50;
+      animateSpreadCurlTo(0, H - 12, () => switchChapter(nb, 0));
     }
   }
   function flipSpreadPrev() {
-    if (spCurl.animating) return;
+    if (spCurl.animating || spCurl.active) return;
+    const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (curPageIdx - 2 >= 0) {
-      const W = deskDims.halfW * 2, H = deskDims.bookH;
       mountSpreadCurl("prev", curPageIdx, curPageIdx - 2);
       spCurl.active = true;
       spCurl.fx = 24;
@@ -3255,7 +3617,20 @@ function mountPaperReader({
       spCurl.startY = H - 50;
       animateSpreadCurlTo(W, H - 12, curPageIdx - 2);
     } else {
-      stepPrevChapter();
+      const nb = ch > 0 ? readyNeighbor("prev") : null;
+      if (!nb) {
+        stepPrevChapter();
+        return;
+      }
+      const land = landingIndex("prev", true, nb.pages.length);
+      mountSpreadCurl("prev", curPageIdx, land, nbSrc(nb));
+      spCurl.cross = nb;
+      spCurl.crossLand = land;
+      spCurl.active = true;
+      spCurl.fx = 24;
+      spCurl.fy = H - 50;
+      spCurl.startY = H - 50;
+      animateSpreadCurlTo(W, H - 12, () => switchChapter(nb, land));
     }
   }
   dSpreadBook.addEventListener("pointerdown", (e) => {
@@ -3295,6 +3670,19 @@ function mountPaperReader({
       } else if (dx > 2 && spCurl.startX < deskDims.halfW && curPageIdx - 2 >= 0) {
         spCurl.startedDrag = spCurl.active = true;
         mountSpreadCurl("prev", curPageIdx, curPageIdx - 2);
+      } else if (dx < -2 && spCurl.startX > deskDims.halfW && curPageIdx + 2 >= pages.length && paginationComplete && readyNeighbor("next")) {
+        const nb = readyNeighbor("next");
+        spCurl.startedDrag = spCurl.active = true;
+        spCurl.cross = nb;
+        spCurl.crossLand = 0;
+        mountSpreadCurl("next", curPageIdx, 0, nbSrc(nb));
+      } else if (dx > 2 && spCurl.startX < deskDims.halfW && curPageIdx === 0 && ch > 0 && readyNeighbor("prev")) {
+        const nb = readyNeighbor("prev");
+        const land = landingIndex("prev", true, nb.pages.length);
+        spCurl.startedDrag = spCurl.active = true;
+        spCurl.cross = nb;
+        spCurl.crossLand = land;
+        mountSpreadCurl("prev", curPageIdx, land, nbSrc(nb));
       } else if (dx < -45 && spCurl.startX > deskDims.halfW && curPageIdx + 2 >= pages.length && paginationComplete) {
         spCurl.pointerId = null;
         stepNextChapter();
@@ -3318,12 +3706,13 @@ function mountPaperReader({
     }
     const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (spCurl.startedDrag && spCurl.active) {
+      const nb = spCurl.cross, land = spCurl.crossLand;
       if (spCurl.dir === "next") {
         const u = (W - spCurl.fx) / W;
-        u > 0.45 || spCurl.vx < -0.5 && u > 0.14 ? animateSpreadCurlTo(0, H - 12, curPageIdx + 2) : animateSpreadCurlTo(W, H, null);
+        u > 0.45 || spCurl.vx < -0.5 && u > 0.14 ? animateSpreadCurlTo(0, H - 12, nb ? () => switchChapter(nb, land) : curPageIdx + 2) : animateSpreadCurlTo(W, H, null);
       } else {
         const u = spCurl.fx / W;
-        u > 0.45 || spCurl.vx > 0.5 && u > 0.14 ? animateSpreadCurlTo(W, H - 12, curPageIdx - 2) : animateSpreadCurlTo(0, H, null);
+        u > 0.45 || spCurl.vx > 0.5 && u > 0.14 ? animateSpreadCurlTo(W, H - 12, nb ? () => switchChapter(nb, land) : curPageIdx - 2) : animateSpreadCurlTo(0, H, null);
       }
       return;
     }
@@ -3335,7 +3724,7 @@ function mountPaperReader({
   dSpreadBook.addEventListener("click", (e) => {
     if (spCurl.startedDrag || spCurl.active) return;
     if (e.target.closest("[data-next-ch]")) {
-      stepNextChapter();
+      flipSpreadNext();
       return;
     }
     const z = e.target.closest("[data-zoom-src]");
@@ -3369,9 +3758,9 @@ function mountPaperReader({
   root2.querySelector("#dBtnGear").addEventListener("click", onOpenSettings);
   dBtnTheme.addEventListener("click", () => setSetting("paperTheme", isNight() ? "day" : "night"));
   dBtnSound.addEventListener("click", () => setSetting("flipSound", getSettings().flipSound === "off" ? "on" : "off"));
-  function mountDeskPanel() {
+  function mountDeskPanel(tab = null) {
     if (panel) return;
-    const initialTab = query.panel === "highlight" || query.panel === "thought" ? query.panel : "thought";
+    const initialTab = tab || (query.panel === "highlight" || query.panel === "thought" ? query.panel : "thought");
     panel = mountPanel(dPanelHost, {
       slug,
       curCh: ch,
@@ -3400,6 +3789,16 @@ function mountPaperReader({
     panel._obs = observer;
   }
   if (isDesktop()) mountDeskPanel();
+  function remountDeskPanel() {
+    const onTab = dPanelHost.querySelector(".ptabs button.on");
+    const tab = onTab && (onTab.dataset.tab === "highlight" || onTab.dataset.tab === "thought") ? onTab.dataset.tab : "thought";
+    if (panel && panel._obs) panel._obs.disconnect();
+    panel = null;
+    const fresh = dPanelHost.cloneNode(false);
+    dPanelHost.replaceWith(fresh);
+    dPanelHost = fresh;
+    mountDeskPanel(tab);
+  }
   function getPaperSelectionInfo() {
     const s = window.getSelection();
     if (!s || s.isCollapsed || !s.rangeCount) return null;
@@ -3451,19 +3850,20 @@ function mountPaperReader({
     const b = e.target.closest("[data-kind]");
     if (!b || !pendingSel) return;
     const pend = pendingSel;
+    const annoCh = ch;
     popEl.hidden = true;
     window.getSelection()?.removeAllRanges();
     openCompose({
       slug,
-      ch,
+      ch: annoCh,
       anchor: pend.text,
       p: pend.p,
       o: pend.o,
       kind: b.dataset.kind,
       book: { authorActor: authorActor(book) },
       onSaved: async () => {
-        await reloadChapterAnnos(slug, ch);
-        if (disposed) return;
+        await reloadChapterAnnos(slug, annoCh);
+        if (disposed || annoCh !== ch) return;
         refreshAnnotations();
       }
     });
@@ -3550,6 +3950,7 @@ function mountPaperReader({
       measurer.dispose();
       measurer = null;
     }
+    nbStore.drop();
     try {
       await waitForFonts(1500);
       if (disposed || failed || gen !== paginateGen) return;
@@ -3639,6 +4040,7 @@ function mountPaperReader({
           } else {
             updateStatAndProgress(true);
           }
+          maybePrefetch();
         }
       });
     } catch (err) {
@@ -3657,19 +4059,11 @@ function mountPaperReader({
     if (e.key === "ArrowRight" || e.key === "PageDown") {
       e.preventDefault();
       if (isDesktop()) flipSpreadNext();
-      else if (curPageIdx < pages.length - 1) {
-        curPageIdx++;
-        renderCurrentView(true);
-        playFlipSound2();
-      } else if (paginationComplete) stepNextChapter();
+      else mobileNext();
     } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
       e.preventDefault();
       if (isDesktop()) flipSpreadPrev();
-      else if (curPageIdx > 0) {
-        curPageIdx--;
-        renderCurrentView(true);
-        playFlipSound2();
-      } else stepPrevChapter();
+      else mobilePrev();
     }
   }
   window.addEventListener("keydown", onKeyDown);
@@ -3715,13 +4109,19 @@ function mountPaperReader({
     }
   }
   window.addEventListener("nook:settings", onSettingsChange);
-  mediaP.then((m) => {
-    if (disposed || failed || !m) return;
-    const hadBanner = !!(mediaData && mediaData.banner);
-    mediaData = m;
-    attachAudioToCurrentHost();
-    if (m.banner && !hadBanner && pages.length) runPagination(true);
-  });
+  function watchMedia() {
+    const myCh = ch;
+    const p = mediaP;
+    if (!p || typeof p.then !== "function") return;
+    p.then((m) => {
+      if (disposed || failed || !m || ch !== myCh) return;
+      const hadBanner = !!(mediaData && mediaData.banner);
+      mediaData = m;
+      attachAudioToCurrentHost();
+      if (m.banner && !hadBanner && pages.length) runPagination(true);
+    });
+  }
+  watchMedia();
   function cleanupAll() {
     if (disposed) return;
     disposed = true;
@@ -3746,6 +4146,7 @@ function mountPaperReader({
       audioMount.dispose();
       audioMount = null;
     }
+    nbStore.drop();
     if (panel && panel._obs) {
       panel._obs.disconnect();
       panel._obs = null;
@@ -4029,15 +4430,55 @@ function maybeFinish(ratio) {
 }
 function disposeReader() {
   if (ctx2) ctx2.dispose();
+  document.body.classList.remove("in-paper-reader");
+  delete document.documentElement.dataset.paperBoot;
+}
+function chapterMeta(book, ch) {
+  const rawTitle = String(book.chapters[ch] || "");
+  const onlyNo = /^第\s*[0-9一二三四五六七八九十百]+\s*[章节部分回]\s*$/.test(rawTitle.trim());
+  return { heading: rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book.title, chapLabelStr: chapterLabel(ch) };
+}
+function paperLoadingHtml(text, title = "") {
+  const hint = `<div class="paper-loading-hint">${esc(text)}</div>`;
+  return `<div class="paper-root paper-loading" data-paper-loading="1">
+    <div class="paper-mobile-shell"><div class="paper-sheen"></div><div class="paper-book">
+      <div class="folio-head"><span>${esc(title)}</span><span></span></div><div class="folio-line"></div>
+      <div class="page-viewport"><section class="book-page-sheet">${hint}</section></div>
+      <div class="folio-foot"><span></span></div>
+    </div></div>
+    <div class="paper-desktop-shell"><aside class="desk-left"></aside>
+      <div class="spread-stage-wrap"><div class="spread-book"><div class="spread-static">
+        <div class="spread-half"><div class="sp-page"><div class="sp-head"><span>${esc(title)}</span><span></span></div><div class="sp-line"></div><div class="sp-body"><div class="sp-grid-box">${hint}</div></div><div class="sp-foot"></div></div></div>
+        <div class="spread-half"><div class="sp-page"><div class="sp-head"><span></span><span></span></div><div class="sp-line"></div><div class="sp-body"></div><div class="sp-foot"></div></div></div>
+      </div><div class="spine-gutter"></div></div>
+      <div class="spread-subhint" aria-hidden="true"><button type="button" tabindex="-1">‹ 上一页</button><span>·</span><button type="button" tabindex="-1">下一页 ›</button></div></div>
+      <aside class="desk-right"></aside>
+    </div>
+  </div>`;
 }
 async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
-  root2.innerHTML = `<div class="loading label">翻到这一章…</div>`;
-  const mediaP = loadChapterMedia(slug, ch);
+  const paperWanted = getSettings().pageStyle === "paper";
+  delete document.documentElement.dataset.paperBoot;
+  if (paperWanted) {
+    document.body.classList.add("in-paper-reader");
+    root2.innerHTML = paperLoadingHtml("翻到这一章…");
+  } else {
+    root2.innerHTML = `<div class="loading label">翻到这一章…</div>`;
+  }
+  const failPage = (html) => {
+    document.body.classList.remove("in-paper-reader");
+    root2.innerHTML = html;
+  };
+  let mediaP = loadChapterMedia(slug, ch);
   const book = await findBook(slug);
   if (!isCurrent()) return;
   if (!book || !(ch >= 0 && ch < book.chapters.length)) {
-    root2.innerHTML = `<div class="err">没找到这一章。<a href="#/">← 回书架</a></div>`;
+    failPage(`<div class="err">没找到这一章。<a href="#/">← 回书架</a></div>`);
     return;
+  }
+  if (paperWanted) {
+    const h = root2.querySelector(".paper-loading .folio-head span");
+    if (h) h.textContent = book.title;
   }
   let annosReady = false;
   const annosP = loadBookAnnotations(book).then((loaded) => {
@@ -4048,7 +4489,7 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
   try {
     chapter = await api.chapter(slug, ch);
   } catch (e) {
-    if (isCurrent()) root2.innerHTML = `<div class="err">这一章读不出来（${esc(e.message)}）。<a href="#/book/${encodeURIComponent(slug)}">← 回书页</a></div>`;
+    if (isCurrent()) failPage(`<div class="err">这一章读不出来（${esc(e.message)}）。<a href="#/book/${encodeURIComponent(slug)}">← 回书页</a></div>`);
     return;
   }
   const paras = String(chapter.text || "").split("\n").map((s) => s.trim()).filter(Boolean);
@@ -4062,18 +4503,45 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
     if (ok) store.library[slug] = "reading";
   });
   markOpened(slug);
-  const prev = ch > 0 ? `<a href="#/read/${encodeURIComponent(slug)}/${ch - 1}">← 上一章</a>` : `<a class="none">·</a>`;
-  const next = ch + 1 < book.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
   const legend = `<span class="legend">${legendHtml()}</span>`;
-  const rawTitle = String(book.chapters[ch] || "");
-  const onlyNo = /^第\s*[0-9一二三四五六七八九十百]+\s*[章节部分回]\s*$/.test(rawTitle.trim());
-  const heading = rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book.title;
-  const chapLabelStr = chapterLabel(ch);
+  let { heading, chapLabelStr } = chapterMeta(book, ch);
+  async function loadChapterData(c) {
+    const mP = loadChapterMedia(slug, c);
+    const got = await api.chapter(slug, c);
+    const ps = String(got.text || "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const m = await within(mP, FIG_WAIT_MS);
+    const fg = placeFigures(m ? m.images : [], ps.length, m ? m.base : "");
+    const meta = chapterMeta(book, c);
+    return { paras: ps, figs: fg, media: m, mediaP: mP, heading: meta.heading, chapLabel: meta.chapLabelStr };
+  }
+  function onPaperChapterChange(info) {
+    if (ctx2 !== myCtx) return;
+    ch = info.ch;
+    heading = info.heading;
+    chapLabelStr = info.chapLabel;
+    mediaP = info.mediaP;
+    query = {};
+    Object.assign(ctx2, {
+      ch: info.ch,
+      paras: info.paras,
+      figs: info.figs,
+      pages: paginateCount(info.paras),
+      maxRatio: 0,
+      pending: null
+    });
+    try {
+      history.pushState(history.state, "", readHash(slug, info.ch));
+    } catch (e) {
+    }
+    markOpened(slug);
+  }
   let modeCleanup = () => {
   };
   function mountDefaultView(restoreAnchor, { skipInitialSave = false } = {}) {
     document.body.classList.remove("in-paper-reader");
     ctx2.paper = null;
+    const prev = ch > 0 ? `<a href="#/read/${encodeURIComponent(slug)}/${ch - 1}">← 上一章</a>` : `<a class="none">·</a>`;
+    const next = ch + 1 < book.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
     root2.innerHTML = `
       <div class="read-page">
         <div class="read-topbar" id="read-topbar"><a href="#/">← 书架</a><span class="tb-sep">·</span><span class="tb-title">${esc(book.title)}</span><span class="tb-sep">·</span><span>第 ${ch + 1} 章</span></div>
@@ -4217,12 +4685,13 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
     };
     try {
       ctx2.paper = mountPaperReader({
+        // 用 ctx 里的正文：纸书原地换过章、再切模式/兜底时，拿到的是当前章不是首章
         root: root2,
         slug,
         ch,
         book,
-        paras,
-        figs,
+        paras: ctx2.paras,
+        figs: ctx2.figs,
         mediaP,
         query,
         heading,
@@ -4233,7 +4702,9 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
         onOpenSettings: openSettings,
         onOpenToc: openTocSheet,
         onOpenPanelSheet: openPanelSheet,
-        onFallback: fallbackToDefault
+        onFallback: fallbackToDefault,
+        loadChapter: loadChapterData,
+        onChapterChange: onPaperChapterChange
       });
       modeCleanup = () => {
         if (myCtx.paper) {

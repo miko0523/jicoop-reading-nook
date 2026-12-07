@@ -12,14 +12,16 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WEB = join(ROOT, "app", "web");
 const read = (...p) => readFileSync(join(WEB, ...p), "utf8");
 
-test("index.html loads one stylesheet and one module, both on the current generation", () => {
+test("index.html loads boot.js first, then one stylesheet and one module, all on the current generation", () => {
   const html = read("index.html");
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map((m) => m[0]);
   const sheets = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(scripts, [
+    `<script src="js/boot.js?v=${GENERATION}">`,
     `<script type="module" src="js/app.bundle.js?v=${GENERATION}">`,
   ]);
   assert.deepEqual(sheets, [`css/app.bundle.css?v=${GENERATION}`]);
+  assert.ok(html.indexOf("js/boot.js") < html.indexOf("css/app.bundle.css"), "boot.js 必须排在样式表前面，首帧才不白闪");
 });
 
 test("committed bundles are byte-identical to a fresh build", () => {
@@ -41,7 +43,10 @@ test("css bundle keeps every rule of the four sheets in order", () => {
   assert.doesNotMatch(css, /@font-face|fonts\//, "不打包网页字体，只走系统字体栈");
 });
 
-test("no startup beacon code ships in the page or the bundle", () => {
-  assert.doesNotMatch(read("index.html"), /boot\.js/);
+test("no startup beacon code ships in the page, boot.js or the bundle", () => {
+  // boot.js 只按本机设置挂首帧的 data-* 属性，不打点、不发请求
+  const boot = read("js", "boot.js");
+  assert.doesNotMatch(boot, /__nookBoot|__boot|new Image|fetch\(|XMLHttpRequest|sendBeacon/);
+  assert.doesNotMatch(read("index.html"), /__boot/);
   assert.doesNotMatch(read("js", "app.bundle.js"), /__nookBoot|__boot\?/);
 });

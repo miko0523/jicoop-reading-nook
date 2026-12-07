@@ -1,4 +1,4 @@
-// 前端打包：把 app/web/js/ 下的 ES 模块以 app.js 为入口合成一个 app.bundle.js、五张样式合成一个 app.bundle.css。
+// 前端打包：把 app/web/js/ 下的 ES 模块以 app.js 为入口合成一个 app.bundle.js、各张样式按 CSS_ORDER 合成一个 app.bundle.css。
 // 为什么：启动要拿的文件越少，弱网下越不容易有一件卡住整页不开；合包后带版本号，反代可以给带 ?v= 的文件开长缓存。
 //
 // 用法（仓库根目录）：node tools/build_web.mjs [--out <目录>]
@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 export const GENERATION = "v1";
 export const ESBUILD = "esbuild@0.21.5";
-export const CSS_ORDER = ["base.css", "shelf.css", "reader.css", "pages.css", "paper.css"];
+// paper-loading.css（纸书加载态与首帧）跟在 paper.css 后
+export const CSS_ORDER = ["base.css", "shelf.css", "reader.css", "pages.css", "paper.css", "paper-loading.css"];
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(ROOT, "app", "web");

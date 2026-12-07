@@ -556,6 +556,47 @@ export function paginateIncremental({
   };
 }
 
+/* ---------- 跨章原地翻页的纯逻辑（章与章之间也卷页，不再整页重挂） ---------- */
+
+/** 相邻章落脚页：往后翻落在第一页；往前翻落在最后一页（双页时取最后一个跨页的左页，恒为偶数）。 */
+export function landingIndex(dir, desktop, pageCount) {
+  if (dir !== "prev" || pageCount <= 0) return 0;
+  const last = pageCount - 1;
+  return desktop ? last - (last % 2) : last;
+}
+
+/**
+ * 预取好的相邻章能不能拿来原地卷页：
+ * - 必须是同一套行格排出来的（换字号/转屏后旧分页作废）；
+ * - 往后翻：手机有第一页就够；双页要有第一个跨页（两页）或整章已排完；
+ * - 往前翻：要落到最后一页，必须整章排完。
+ * 不能用就由调用方退回整页跳转。
+ */
+export function neighborUsable(nb, dir, desktop, grid) {
+  if (!nb || nb.failed || !nb.ready || nb.grid !== grid) return false;
+  const n = Array.isArray(nb.pages) ? nb.pages.length : 0;
+  if (!n) return false;
+  if (dir === "prev") return !!nb.complete;
+  return desktop ? (n >= 2 || !!nb.complete) : true;
+}
+
+/**
+ * 什么时候预取相邻章：本章排完且翻到最后几页时取下一章；在本章前两页时取上一章。
+ * 返回 { next, prev } 两个布尔。
+ */
+export function prefetchWanted({ curIdx, pageCount, complete, desktop, ch, chapterCount }) {
+  const tail = desktop ? 4 : 3;
+  return {
+    next: ch + 1 < chapterCount && !!complete && pageCount > 0 && curIdx >= pageCount - tail,
+    prev: ch > 0 && pageCount > 0 && curIdx <= 1,
+  };
+}
+
+/** 阅读页地址（与 reader.js goChapter 同一格式，不带 ?a= / ?end=）。 */
+export function readHash(slug, ch) {
+  return `#/read/${encodeURIComponent(slug)}/${ch}`;
+}
+
 /** 浏览器离屏测量盒：严格同宽、同宋体、同字号行高缩进，量前由调用方 await document.fonts.ready */
 export function createDomMeasurer(grid) {
   const box = document.createElement("div");

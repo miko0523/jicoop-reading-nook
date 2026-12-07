@@ -5,12 +5,15 @@
 // - 跨章连续翻页、跨页划线切片与句尾彩铅小斜撇、选字划线/写想法、1100 字桶进度双向换算
 import { armFlipSound, playFlipSound as playFlipSynth, setFlipSoundFile } from "./flip-sound.js?v=v1";
 import { chapterDateLabel, store, reloadChapterAnnos, bookUnread, annoKind } from "./store.js?v=v1";
-import { esc, stripChapterNo, PEOPLE, SITE, authorActor, toast, legendHtml } from "./people.js?v=v1";
+import { esc, stripChapterNo, SITE, authorActor, toast, legendHtml } from "./people.js?v=v1";
 import { mountPanel } from "./panel.js?v=v1";
 import { openCompose } from "./compose.js?v=v1";
 import { mountChapterMedia, openLightbox } from "./chapter-media.js?v=v1";
 import { getSettings, setSetting } from "./settings.js?v=v1";
-import { placeAnnos, resolveParaMarks, sliceMarks } from "./anno-locate.js?v=v1";
+import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v1";
+import { drawMobileCurl, drawSpreadCurl } from "./paper-curl.js?v=v1";
+import { createNeighborStore } from "./paper-neighbors.js?v=v1";
+import { renderSlicedPara } from "./paper-marks.js?v=v1";
 import {
   anchorToCharPos,
   buildChapterFlow,
@@ -18,11 +21,13 @@ import {
   computeGrid,
   createDomMeasurer,
   findPageByChar,
+  landingIndex,
   legacyPageToTargetChar,
   makeCacheKey,
   pageFirstAnchor,
   pageToLegacyProgress,
   paginateIncremental,
+  prefetchWanted,
 } from "./paper-paginate.js?v=v1";
 
 /* ---------- 同会话内存精确字符位（绝不写进 store.progress 或后端接口） ---------- */
@@ -51,59 +56,6 @@ function playFlipSound() {
 }
 
 /* ---------- 工具函数 ---------- */
-function tint(hex, alpha) {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));
-  if (!m) return hex;
-  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
-}
-
-function slashMarkHtml(id, writers) {
-  if (!writers || !writers.length) return "";
-  const cols = writers.map((k) => (PEOPLE[k] || PEOPLE.user).color);
-  if (cols.length >= 2) {
-    return `<span class="ink-mark is-dual" data-id="${esc(id)}" title="查看想法"><span class="ink-mark-hit"><svg viewBox="0 0 18 14" fill="none" aria-hidden="true"><path d="M7.6 1.8 C6.4 4.8, 4.9 8.2, 2.8 11.4" stroke="${esc(cols[0])}" stroke-width="1.95" stroke-linecap="round"/><path d="M13.8 2.6 C12.5 5.6, 11.0 8.8, 9.2 12.0" stroke="${esc(cols[1])}" stroke-width="1.85" stroke-linecap="round"/></svg></span></span>`;
-  }
-  return `<span class="ink-mark" data-id="${esc(id)}" title="查看想法"><span class="ink-mark-hit"><svg viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M9.6 1.8 C8.1 5.0, 6.2 8.4, 3.8 11.8" stroke="${esc(cols[0])}" stroke-width="1.95" stroke-linecap="round"/></svg></span></span>`;
-}
-
-function renderSlicedPara(paraText, marks, start, end) {
-  const slice = paraText.slice(start, end);
-  const segs = sliceMarks(marks, start, end);
-  if (!segs.length) return esc(slice);
-  let out = "";
-  let pos = 0;
-  for (const m of segs) {
-    if (m.localStart > pos) out += esc(slice.slice(pos, m.localStart));
-    const chunk = esc(slice.slice(m.localStart, m.localEnd));
-    out += `<mark class="hl" data-id="${esc(m.id)}" style="--hl:${tint(m.color, .22)};--hl-flash:${tint(m.color, .40)}">${chunk}</mark>`;
-    if (m.isTail && m.writers.length) out += slashMarkHtml(m.id, m.writers);
-    pos = m.localEnd;
-  }
-  if (pos < slice.length) out += esc(slice.slice(pos));
-  return out;
-}
-
-function clipRectByHalfPlane(w, h, mx, my, nx, ny) {
-  const rect = [[0, 0], [w, 0], [w, h], [0, h]];
-  const out = [];
-  for (let i = 0; i < rect.length; i++) {
-    const a = rect[i], b = rect[(i + 1) % rect.length];
-    const da = (a[0] - mx) * nx + (a[1] - my) * ny;
-    const db = (b[0] - mx) * nx + (b[1] - my) * ny;
-    if (da >= 0) out.push(a);
-    if ((da >= 0 && db < 0) || (da < 0 && db >= 0)) {
-      const t = da / (da - db);
-      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
-    }
-  }
-  return out;
-}
-
-function polyToCss(pts) {
-  if (!pts.length) return "polygon(0 0, 0 0, 0 0)";
-  return "polygon(" + pts.map((p) => `${p[0].toFixed(2)}px ${p[1].toFixed(2)}px`).join(", ") + ")";
-}
-
 async function waitForFonts(ms = 1500) {
   if (!document.fonts || !document.fonts.ready) return;
   let t = 0;
@@ -128,10 +80,15 @@ function attachScrollReveal(el) {
 }
 
 /* ---------- 挂载纸书阅读器 ---------- */
+// 12/6 跨章原地卷页：ch / paras / figs / mediaP / heading / chapLabel / query 这些「随章变化」的量
+// 在换章时原地改写（参数绑定本身可重新赋值），外框 DOM 不重建。
+// loadChapter(ch) 由 reader.js 提供：Promise<{paras, figs, media, mediaP, heading, chapLabel}>，取相邻章正文用；
+// onChapterChange(info) 在原地换章落定、写进度之前回调，reader.js 借此改自己的 ctx 和地址栏。
 export function mountPaperReader({
   root, slug, ch, book, paras, figs, mediaP, query,
   heading, chapLabel, initialAnchor,
   goChapter, onSaveProgress, onOpenSettings, onOpenToc, onOpenPanelSheet, onFallback,
+  loadChapter, onChapterChange,
 }) {
   let disposed = false;
   let failed = false;
@@ -172,7 +129,14 @@ export function mountPaperReader({
   const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
   const isNight = () => getSettings().paperTheme === "night";
 
-  const rightHeadTitle = heading === book.title ? chapLabel : heading;
+  const headRightOf = (h, label) => (h === book.title ? label : h);
+  let rightHeadTitle = headRightOf(heading, chapLabel);
+  // 相邻章：上一章 / 下一章各一份预取好的正文 + 同一行格的分页（见 paper-neighbors.js）
+  const nbStore = createNeighborStore({
+    slug, chapterCount: book.chapters.length, loadChapter, headRightOf,
+    isAlive: () => !disposed && !failed,
+  });
+  nbStore.remember(ch, { paras, figs, media: null, mediaP, heading, chapLabel });
   const legend = `<span class="legend">${legendHtml()}</span>`;
   const tocLis = book.chapters.map((t, i) => `<li class="${i === ch ? "cur" : ""}" data-ch="${i}"><span><span class="n">${String(i + 1).padStart(2, "0")}</span>${esc(stripChapterNo(t))}</span>${chapterDateLabel(book, i) ? `<span class="d">${esc(chapterDateLabel(book, i))}</span>` : ""}</li>`).join("");
 
@@ -186,15 +150,28 @@ export function mountPaperReader({
       <button type="button" data-hud-act="thought" class="${has("thought") ? "has" : ""}">想法 ${n("thought")}</button>`;
   }
 
-  function buildMarksMap() {
-    paraMarksCache = new Map();
-    const placed = placeAnnos(store.annos[slug]?.[ch]?.annos || [], paras);
-    for (let i = 0; i < paras.length; i++) {
-      const m = resolveParaMarks(paras[i], placed, i);
-      if (m.length) paraMarksCache.set(i, m);
+  function marksFor(c, ps) {
+    const map = new Map();
+    const placed = placeAnnos(store.annos[slug]?.[c]?.annos || [], ps);
+    for (let i = 0; i < ps.length; i++) {
+      const m = resolveParaMarks(ps[i], placed, i);
+      if (m.length) map.set(i, m);
     }
+    return map;
+  }
+  function buildMarksMap() {
+    paraMarksCache = marksFor(ch, paras);
   }
   buildMarksMap();
+
+  // 渲染源：当前章或某个预取好的相邻章（卷页时上下两层可能分属两章）
+  function curSrc() {
+    return { ch, paras, pages, marks: paraMarksCache, headR: rightHeadTitle, complete: paginationComplete };
+  }
+  function nbSrc(nb) {
+    if (!nb.marks) nb.marks = marksFor(nb.ch, nb.paras);
+    return { ch: nb.ch, paras: nb.paras, pages: nb.pages, marks: nb.marks, headR: nb.headR, complete: nb.complete };
+  }
 
   root.innerHTML = `
     <div class="paper-root">
@@ -303,7 +280,7 @@ export function mountPaperReader({
   const dHintText = root.querySelector("#dHintText");
   const dBtnPrev = root.querySelector("#dBtnPrev");
   const dBtnNext = root.querySelector("#dBtnNext");
-  const dPanelHost = root.querySelector("#dPanelHost");
+  let dPanelHost = root.querySelector("#dPanelHost");
   const dAudioSlot = root.querySelector("#dAudioSlot");
   const dBtnTheme = root.querySelector("#dBtnTheme");
   const dBtnSound = root.querySelector("#dBtnSound");
@@ -312,17 +289,18 @@ export function mountPaperReader({
   attachScrollReveal(dToc);
 
   /* ---------- 渲染单页内容（手机 & 电脑共用同一套行格与真数据） ---------- */
-  function buildGhostHtml(pg) {
+  // src：渲染源（见 curSrc / nbSrc），缺省为当前章；跨章卷页时相邻章的页也走同一套渲染
+  function buildGhostHtml(pg, src = curSrc()) {
     if (!pg || !pg.slots) return "";
     return pg.slots.map((s) => {
-      if (s.type === "para") return `<p class="${s.cont ? "cont" : ""}">${esc(paras[s.pi].slice(s.start, s.end))}</p>`;
+      if (s.type === "para") return `<p class="${s.cont ? "cont" : ""}">${esc(src.paras[s.pi].slice(s.start, s.end))}</p>`;
       return `<div style="height:${(s.rows || 1) * grid.lineHeight}px"></div>`;
     }).join("");
   }
 
-  function buildPageInnerHtml(pg, ghostPg) {
+  function buildPageInnerHtml(pg, ghostPg, src = curSrc()) {
     if (!pg) {
-      const hasNext = ch + 1 < book.chapters.length;
+      const hasNext = src.ch + 1 < book.chapters.length;
       return `<div class="paper-tail-blank"><div class="tail-orn">◇</div><div>本章完</div>${hasNext ? `<button type="button" class="tail-next" data-next-ch="1">前往下一章 →</button>` : ""}</div>`;
     }
     const openerSlot = pg.slots.find((s) => s.type === "opener");
@@ -341,10 +319,10 @@ export function mountPaperReader({
       if (s.type === "empty") {
         return `<p class="empty">（本章为空）</p>`;
       }
-      const marks = paraMarksCache.get(s.pi) || [];
-      return `<p data-pi="${s.pi}" data-start="${s.start}" class="${s.cont ? "cont" : ""}">${renderSlicedPara(paras[s.pi], marks, s.start, s.end)}</p>`;
+      const marks = src.marks.get(s.pi) || [];
+      return `<p data-pi="${s.pi}" data-start="${s.start}" class="${s.cont ? "cont" : ""}">${renderSlicedPara(src.paras[s.pi], marks, s.start, s.end)}</p>`;
     }).join("");
-    const ghostHtml = ghostPg ? buildGhostHtml(ghostPg) : "";
+    const ghostHtml = ghostPg ? buildGhostHtml(ghostPg, src) : "";
     return `${ghostHtml ? `<div class="ghost-grid" aria-hidden="true" style="top:${ghostTop}px">${ghostHtml}</div>` : ""}<article class="front-prose">${bodyHtml}</article>`;
   }
 
@@ -360,25 +338,26 @@ export function mountPaperReader({
     });
   }
 
-  function totalLabel() {
-    return paginationComplete ? `${pages.length}` : `${pages.length}+`;
+  function totalLabel(src = curSrc()) {
+    return src.complete ? `${src.pages.length}` : `${src.pages.length}+`;
   }
 
-  function buildSpreadPageNode(pgIdx, side) {
-    const pg = pgIdx >= 0 && pgIdx < pages.length ? pages[pgIdx] : null;
+  function buildSpreadPageNode(pgIdx, side, src = curSrc()) {
+    const pgs = src.pages;
+    const pg = pgIdx >= 0 && pgIdx < pgs.length ? pgs[pgIdx] : null;
     // 双面印背面透印：左页(2k)背面是 2k-1；右页(2k+1)背面是 2k+2
     const ghostIdx = side === "left" ? pgIdx - 1 : pgIdx + 1;
-    const ghostPg = ghostIdx >= 0 && ghostIdx < pages.length ? pages[ghostIdx] : null;
+    const ghostPg = ghostIdx >= 0 && ghostIdx < pgs.length ? pgs[ghostIdx] : null;
     const el = document.createElement("div");
     el.className = "sp-page";
     const headHtml = side === "left"
       ? `<span>${esc(book.title)}</span><span></span>`
-      : `<span></span><span>${esc(rightHeadTitle)}</span>`;
-    const footText = pg ? `${pgIdx + 1} / ${totalLabel()}` : "";
+      : `<span></span><span>${esc(src.headR)}</span>`;
+    const footText = pg ? `${pgIdx + 1} / ${totalLabel(src)}` : "";
     el.innerHTML = `
       <div class="sp-head">${headHtml}</div>
       <div class="sp-line"></div>
-      <div class="sp-body"><div class="sp-grid-box">${buildPageInnerHtml(pg, ghostPg)}</div></div>
+      <div class="sp-body"><div class="sp-grid-box">${buildPageInnerHtml(pg, ghostPg, src)}</div></div>
       <div class="sp-foot"><span>${esc(footText)}</span></div>`;
     return el;
   }
@@ -446,6 +425,7 @@ export function mountPaperReader({
         const id = pendingFlashId;
         if (flashMarkOnPage(id)) pendingFlashId = null;
       }
+      maybePrefetch();
     } catch (err) {
       triggerFallback(err);
     }
@@ -490,6 +470,7 @@ export function mountPaperReader({
   }
 
   /* ---------- 跨章翻页辅助 ---------- */
+  // 兜底：相邻章还没预取/排好时，退回原来的整页跳转（改 hash → 路由整页重挂）
   function stepPrevChapter() {
     if (ch > 0) { playFlipSound(); goChapter(ch - 1, null, { end: true }); return true; }
     toast("已经是第一章了");
@@ -499,6 +480,96 @@ export function mountPaperReader({
     if (ch + 1 < book.chapters.length) { playFlipSound(); goChapter(ch + 1); return true; }
     toast("已经是最后一章了");
     return false;
+  }
+
+  /* ---------- 相邻章预取 + 预分页（12/6，取与排在 paper-neighbors.js） ---------- */
+  function maybePrefetch() {
+    if (disposed || failed || !grid || !pages.length) return;
+    const want = prefetchWanted({
+      curIdx: curPageIdx, pageCount: pages.length, complete: paginationComplete,
+      desktop: isDesktop(), ch, chapterCount: book.chapters.length,
+    });
+    if (want.next) nbStore.ensure("next", ch, grid);
+    if (want.prev) nbStore.ensure("prev", ch, grid);
+  }
+
+  /** 现在就能原地卷进去的相邻章；不能就返回 null（调用方退回整页跳转） */
+  function readyNeighbor(dir) {
+    return nbStore.ready(dir, isDesktop(), grid);
+  }
+
+  function markTocCurrent() {
+    let curLi = null;
+    dToc.querySelectorAll("li[data-ch]").forEach((li) => {
+      const on = Number(li.dataset.ch) === ch;
+      li.classList.toggle("cur", on);
+      if (on) curLi = li;
+    });
+    // 只滚目录自己的滚动条，不用 scrollIntoView（会连带滚动外层）
+    if (curLi && dToc.clientHeight) {
+      const top = curLi.offsetTop - dToc.offsetTop;
+      if (top < dToc.scrollTop || top + curLi.offsetHeight > dToc.scrollTop + dToc.clientHeight) {
+        dToc.scrollTop = Math.max(0, top - dToc.clientHeight / 3);
+      }
+    }
+  }
+
+  /**
+   * 原地换章（卷页动画落定时调用）：外框 DOM（顶栏/侧栏/纸张底/书桌）一个不动，
+   * 只把「随章变化」的状态和局部 DOM 切到 nb 这一章，再交给 reader.js 改 ctx 与地址栏。
+   */
+  function switchChapter(nb, landIdx) {
+    if (disposed || failed) return;
+    const dir = nb.dir;
+    if (!nbStore.isCurrent(nb) || !nb.pages.length) {
+      // 卷页途中分页作废（转屏/改字号）：老老实实整页跳过去
+      if (dir === "next") stepNextChapter(); else stepPrevChapter();
+      return;
+    }
+    try {
+      // 1) 收掉本章在跑的东西
+      paginateGen++;
+      if (activePaginator) { activePaginator.cancel(); activePaginator = null; }
+      if (measurer) { measurer.dispose(); measurer = null; }
+      if (audioMount) { audioMount.dispose(); audioMount = null; }
+      mAudioSlot.innerHTML = ""; mAudioSlot.hidden = true;
+      dAudioSlot.innerHTML = ""; dAudioSlot.hidden = true;
+      popEl.hidden = true; pendingSel = null;
+      // 旧章正文留在缓存（媒体用已到的那份），往回翻时直接从缓存排；接走 nb、另一边作废
+      nbStore.remember(ch, { paras, figs, media: mediaData, mediaP, heading, chapLabel });
+      nbStore.adopt(nb);
+
+      // 2) 接管相邻章
+      ch = nb.ch; paras = nb.paras; figs = nb.figs; mediaP = nb.mediaP;
+      heading = nb.heading; chapLabel = nb.chapLabel; rightHeadTitle = nb.headR;
+      mediaData = nb.media || null;
+      pages = nb.pages; paginationComplete = !!nb.complete;
+      curPageIdx = Math.max(0, Math.min(pages.length - 1, landIdx));
+      if (isDesktop()) curPageIdx -= curPageIdx % 2;
+      query = {};
+      pendingFlashId = null; pendingJumpChar = null; wantEndOfChapter = false;
+      lastAnchor = pageFirstAnchor(pages[curPageIdx]);
+      paraMarksCache = nb.marks || marksFor(ch, paras);
+
+      // 3) 随章变化的局部 DOM：眉题、目录高亮、HUD 计数、右栏批注面板
+      root.querySelector("#mHeadR").textContent = rightHeadTitle;
+      markTocCurrent();
+      mHudTabs.innerHTML = hudTabsHtml();
+      if (panel) remountDeskPanel();
+
+      // 4) 先让 reader.js 把 ctx.ch 等改到新章、更新地址栏，再写进度（persistProgress 认 ctx.ch）
+      if (typeof onChapterChange === "function") {
+        onChapterChange({ ch, paras, figs, heading, chapLabel, mediaP });
+      }
+      renderCurrentView(false, true);
+
+      // 5) 新章的语音条 / 迟到的横幅
+      watchMedia();
+      // 6) 相邻章当时只排了前几页：以当前页首字为锚接着排完（同行格同字体，版面不变）
+      if (!paginationComplete) runPagination(true);
+    } catch (err) {
+      triggerFallback(err);
+    }
   }
 
   /* ---------- 手机端跟手卷页状态机 ---------- */
@@ -516,18 +587,21 @@ export function mountPaperReader({
     active: false, animating: false, dir: null,
     pointerId: null, startX: 0, startY: 0, lastX: 0, lastT: 0, vx: 0,
     fx: 393, fy: 852, startedDrag: false, rafId: 0, w: 393, h: 852,
+    cross: null, // 跨章卷页时 = 相邻章 nb；章内为 null
   };
 
-  function buildMobileCloneCanvas(pgIdx) {
-    const pg = pages[pgIdx];
-    const ghostPg = pgIdx + 1 < pages.length ? pages[pgIdx + 1] : (pgIdx > 0 ? pages[pgIdx - 1] : null);
+  function buildMobileCloneCanvas(pgIdx, src = curSrc()) {
+    const pgs = src.pages;
+    const pg = pgs[pgIdx];
+    const ghostPg = pgIdx + 1 < pgs.length ? pgs[pgIdx + 1] : (pgIdx > 0 ? pgs[pgIdx - 1] : null);
     const wrap = document.createElement("div");
     wrap.className = "paper-book";
-    wrap.innerHTML = `<div class="folio-head"><span>${esc(book.title)}</span><span>${esc(rightHeadTitle)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel()}</span></div>`;
+    wrap.innerHTML = `<div class="folio-head"><span>${esc(book.title)}</span><span>${esc(src.headR)}</span></div><div class="folio-line"></div><div class="page-viewport"><section class="book-page-sheet">${buildPageInnerHtml(pg, ghostPg, src)}</section></div><div class="folio-foot"><span>${pgIdx + 1} / ${totalLabel(src)}</span></div>`;
     return wrap;
   }
 
-  function mountMobileCurl(topIdx, underIdx) {
+  // topSrc / underSrc：上层（被卷起的页）与下层（露出来的页）各自属于哪一章
+  function mountMobileCurl(topIdx, underIdx, topSrc = curSrc(), underSrc = curSrc()) {
     const pr = mobileEl.getBoundingClientRect();
     mCurl.w = pr.width || 393;
     mCurl.h = pr.height || 852;
@@ -536,67 +610,28 @@ export function mountPaperReader({
     mCurlUnder.innerHTML = "";
     mCurlFrontPage.innerHTML = "";
     mCurlBackContent.innerHTML = "";
-    mCurlUnder.appendChild(buildMobileCloneCanvas(underIdx));
-    mCurlFrontPage.appendChild(buildMobileCloneCanvas(topIdx));
-    mCurlBackContent.appendChild(buildMobileCloneCanvas(topIdx));
+    mCurlUnder.appendChild(buildMobileCloneCanvas(underIdx, underSrc));
+    mCurlFrontPage.appendChild(buildMobileCloneCanvas(topIdx, topSrc));
+    mCurlBackContent.appendChild(buildMobileCloneCanvas(topIdx, topSrc));
     mCurlStage.hidden = false;
     syncFigMasksIn(mCurlStage, ".curl-page-canvas, .curl-back-plane");
   }
 
   function unmountMobileCurl() {
     cancelAnimationFrame(mCurl.rafId);
-    mCurl.active = false; mCurl.animating = false; mCurl.startedDrag = false;
+    mCurl.active = false; mCurl.animating = false; mCurl.startedDrag = false; mCurl.cross = null;
     mCurlStage.hidden = true;
     mCurlUnder.innerHTML = ""; mCurlFrontPage.innerHTML = ""; mCurlBackContent.innerHTML = "";
   }
 
-  function renderMobileCurlAt(fx, fy, startY) {
-    const W = mCurl.w, H = mCurl.h;
-    const clampedX = Math.max(0, Math.min(W, fx));
-    const t = (W - clampedX) / W;
-    let px = W - 2 * W * (0.52 * t + 0.48 * t * t);
-    const lift = Math.max(0, (startY - fy) * 0.72) + Math.sin(Math.min(1, t) * Math.PI) * 34;
-    let py = H - Math.max(8 * Math.min(1, t * 4), Math.min(H * 0.44, lift));
-    const maxDiag = Math.hypot(W, H) - 1;
-    const dTop = Math.hypot(px, py);
-    if (dTop > maxDiag) { const k = maxDiag / dTop; px *= k; py *= k; }
-    if (py > H - 0.5) py = H - 0.5;
-    if (px > W - 1.5) px = W - 1.5;
 
-    const vx = px - W, vy = py - H, len = Math.hypot(vx, vy);
-    if (len < 1.5) {
-      mCurlFront.style.clipPath = "none";
-      mCurlBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-      mCurlUnderShadow.style.opacity = "0";
-      mCurlFrontEdge.style.opacity = "0";
-      return t;
-    }
-    const nx = vx / len, ny = vy / len, mx = (W + px) * 0.5, my = (H + py) * 0.5;
-    const night = isNight();
-    mCurlFront.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, nx, ny));
-    const a = 1 - 2 * nx * nx, b = -2 * nx * ny, d = 1 - 2 * ny * ny, dot = mx * nx + my * ny;
-    mCurlBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(W, H, mx, my, -nx, -ny));
-    mCurlBackPlane.style.transform = `matrix(${a.toFixed(6)},${b.toFixed(6)},${b.toFixed(6)},${d.toFixed(6)},${(2 * dot * nx).toFixed(2)},${(2 * dot * ny).toFixed(2)})`;
-    const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
-    const s = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
-    const castW = Math.round(32 + 34 * s);
-    const underAlpha = (night ? 0.62 : 0.36) * Math.min(1, s * 1.4);
-    mCurlUnderShadow.style.opacity = "1";
-    mCurlUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "38,26,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "38,26,12"},${(underAlpha * 0.42).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
-    const frontAlpha = (night ? 0.24 : 0.10) * s;
-    mCurlFrontEdge.style.opacity = "1";
-    mCurlFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "48,34,18"},${frontAlpha.toFixed(3)}) 0px, transparent 16px)`;
-    const curlDepth = Math.max(26, Math.min(145, len * 0.48));
-    mCurlBackShade.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1200px)`;
-    mCurlBackShade.style.background = !night
-      ? `linear-gradient(90deg, rgba(48,36,20,${(0.24 * s + 0.05).toFixed(3)}) 0px, rgba(255,253,246,${(0.46 * s + 0.08).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(255,252,244,${(0.16 * s).toFixed(3)}) ${Math.round(curlDepth * 0.62)}px, rgba(58,42,22,${(0.12 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(58,42,22,${(0.05 * s).toFixed(3)}) 100%)`
-      : `linear-gradient(90deg, rgba(0,0,0,${(0.44 * s + 0.08).toFixed(3)}) 0px, rgba(242,232,212,${(0.10 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.30)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.64)}px, rgba(0,0,0,${(0.22 * s).toFixed(3)}) ${Math.round(curlDepth)}px, rgba(0,0,0,${(0.12 * s).toFixed(3)}) 100%)`;
-    return t;
+  const mCurlEls = { front: mCurlFront, backPlane: mCurlBackPlane, underShadow: mCurlUnderShadow, frontEdge: mCurlFrontEdge, backShade: mCurlBackShade };
+  function renderMobileCurlAt(fx, fy, startY) {
+    return drawMobileCurl(mCurlEls, mCurl.w, mCurl.h, fx, fy, startY, isNight());
   }
 
-  function animateMobileCurlTo(targetFx, targetFy, commitIdx) {
+  // commit：null = 弹回不翻；数字 = 落到本章第几页；函数 = 落定后执行（跨章换章）
+  function animateMobileCurlTo(targetFx, targetFy, commit) {
     mCurl.animating = true;
     const fx0 = mCurl.fx, fy0 = mCurl.fy, sy = mCurl.startY;
     const dur = Math.max(180, Math.min(340, Math.abs(targetFx - fx0) * 0.72));
@@ -609,16 +644,55 @@ export function mountPaperReader({
       renderMobileCurlAt(mCurl.fx, mCurl.fy, sy);
       if (u < 1) mCurl.rafId = requestAnimationFrame(tick);
       else {
-        const shouldCommit = commitIdx !== null;
         unmountMobileCurl();
-        if (shouldCommit) {
-          curPageIdx = commitIdx;
+        if (typeof commit === "function") {
+          commit();
+          playFlipSound();
+        } else if (commit !== null && commit !== undefined) {
+          curPageIdx = commit;
           renderCurrentView(false, true);
           playFlipSound();
         }
       }
     }
     mCurl.rafId = requestAnimationFrame(tick);
+  }
+
+  /** 手机端点按/按钮/键盘触发的跨章自动卷页（与拖角卷页同一套卷页层与落定逻辑） */
+  function autoCurlMobileCross(dir, nb) {
+    if (mCurl.animating || mCurl.active) return;
+    if (mobileEl.classList.contains("hud-open")) setHud(false);
+    if (dir === "next") {
+      mountMobileCurl(curPageIdx, 0, curSrc(), nbSrc(nb));
+      const W = mCurl.w, H = mCurl.h;
+      mCurl.dir = "next"; mCurl.cross = nb; mCurl.active = true;
+      mCurl.fx = W - 24; mCurl.fy = H - 40; mCurl.startY = H - 40;
+      renderMobileCurlAt(mCurl.fx, mCurl.fy, mCurl.startY);
+      animateMobileCurlTo(-6, H - 18, () => switchChapter(nb, 0));
+    } else {
+      const land = landingIndex("prev", false, nb.pages.length);
+      mountMobileCurl(land, curPageIdx, nbSrc(nb), curSrc());
+      const W = mCurl.w, H = mCurl.h;
+      mCurl.dir = "prev"; mCurl.cross = nb; mCurl.active = true;
+      mCurl.fx = 24; mCurl.fy = H - 40; mCurl.startY = H - 40;
+      renderMobileCurlAt(mCurl.fx, mCurl.fy, mCurl.startY);
+      animateMobileCurlTo(W, H, () => switchChapter(nb, land));
+    }
+  }
+
+  /** 手机端「下一页 / 上一页」统一入口（点按、HUD 按钮、键盘） */
+  function mobileNext() {
+    if (mCurl.animating || mCurl.active) return;
+    if (curPageIdx < pages.length - 1) { curPageIdx++; renderCurrentView(true); playFlipSound(); return; }
+    if (!paginationComplete) return;
+    const nb = readyNeighbor("next");
+    if (nb) autoCurlMobileCross("next", nb); else stepNextChapter();
+  }
+  function mobilePrev() {
+    if (mCurl.animating || mCurl.active) return;
+    if (curPageIdx > 0) { curPageIdx--; renderCurrentView(true); playFlipSound(); return; }
+    const nb = ch > 0 ? readyNeighbor("prev") : null;
+    if (nb) autoCurlMobileCross("prev", nb); else stepPrevChapter();
   }
 
   function setHud(open) { mobileEl.classList.toggle("hud-open", open); }
@@ -656,6 +730,16 @@ export function mountPaperReader({
       } else if (dx > 3 && curPageIdx > 0) {
         mCurl.dir = "prev"; mCurl.startedDrag = mCurl.active = true;
         mountMobileCurl(curPageIdx - 1, curPageIdx);
+      } else if (dx < -3 && curPageIdx >= pages.length - 1 && paginationComplete && readyNeighbor("next")) {
+        // 本章末页往后拖：下层直接露出下一章第一页
+        const nb = readyNeighbor("next");
+        mCurl.dir = "next"; mCurl.cross = nb; mCurl.startedDrag = mCurl.active = true;
+        mountMobileCurl(curPageIdx, 0, curSrc(), nbSrc(nb));
+      } else if (dx > 3 && curPageIdx === 0 && ch > 0 && readyNeighbor("prev")) {
+        // 本章首页往前拖：卷回来的是上一章最后一页
+        const nb = readyNeighbor("prev");
+        mCurl.dir = "prev"; mCurl.cross = nb; mCurl.startedDrag = mCurl.active = true;
+        mountMobileCurl(landingIndex("prev", false, nb.pages.length), curPageIdx, nbSrc(nb), curSrc());
       } else if (dx < -38 && curPageIdx >= pages.length - 1 && paginationComplete) {
         mCurl.pointerId = null;
         stepNextChapter();
@@ -676,13 +760,15 @@ export function mountPaperReader({
     try { paperBookEl.releasePointerCapture(e.pointerId); } catch (err) {}
     if (mCurl.startedDrag && mCurl.active) {
       const t = Math.max(0, Math.min(1, (mCurl.w - mCurl.fx) / mCurl.w));
+      const nb = mCurl.cross;
       if (mCurl.dir === "next") {
         (t > 0.45 || (mCurl.vx < -0.45 && t > 0.14))
-          ? animateMobileCurlTo(-6, mCurl.h - 18, curPageIdx + 1)
+          ? animateMobileCurlTo(-6, mCurl.h - 18, nb ? () => switchChapter(nb, 0) : curPageIdx + 1)
           : animateMobileCurlTo(mCurl.w, mCurl.h, null);
       } else {
+        const land = nb ? landingIndex("prev", false, nb.pages.length) : 0;
         (t < 0.55 || (mCurl.vx > 0.45 && t < 0.86))
-          ? animateMobileCurlTo(mCurl.w, mCurl.h, curPageIdx - 1)
+          ? animateMobileCurlTo(mCurl.w, mCurl.h, nb ? () => switchChapter(nb, land) : curPageIdx - 1)
           : animateMobileCurlTo(-6, mCurl.h - 18, null);
       }
       return;
@@ -692,13 +778,9 @@ export function mountPaperReader({
     if (mobileEl.classList.contains("hud-open")) { setHud(false); return; }
     const r = paperBookEl.getBoundingClientRect();
     const ratio = (e.clientX - r.left) / r.width;
-    if (ratio < 0.25) {
-      if (curPageIdx > 0) { curPageIdx--; renderCurrentView(true); playFlipSound(); }
-      else stepPrevChapter();
-    } else if (ratio > 0.75) {
-      if (curPageIdx < pages.length - 1) { curPageIdx++; renderCurrentView(true); playFlipSound(); }
-      else if (paginationComplete) stepNextChapter();
-    } else {
+    if (ratio < 0.25) mobilePrev();
+    else if (ratio > 0.75) mobileNext();
+    else {
       setHud(true);
     }
   });
@@ -714,14 +796,8 @@ export function mountPaperReader({
     }
   });
 
-  mBtnPrev.addEventListener("click", () => {
-    if (curPageIdx > 0) { curPageIdx--; renderCurrentView(true); playFlipSound(); }
-    else stepPrevChapter();
-  });
-  mBtnNext.addEventListener("click", () => {
-    if (curPageIdx < pages.length - 1) { curPageIdx++; renderCurrentView(true); playFlipSound(); }
-    else if (paginationComplete) stepNextChapter();
-  });
+  mBtnPrev.addEventListener("click", mobilePrev);
+  mBtnNext.addEventListener("click", mobileNext);
   root.querySelector("#mBtnGear").addEventListener("click", onOpenSettings);
   mHudTabs.addEventListener("click", (e) => {
     const b = e.target.closest("[data-hud-act]"); if (!b) return;
@@ -748,25 +824,28 @@ export function mountPaperReader({
     active: false, animating: false, dir: null, fromLeft: 0, toLeft: 2,
     pointerId: null, startX: 0, startY: 0, lastX: 0, lastT: 0, vx: 0,
     fx: 786, fy: 780, startedDrag: false, rafId: 0,
+    cross: null, crossLand: 0, // 跨章卷页：相邻章 nb 与落脚左页
   };
 
-  function mountSpreadCurl(dir, fromLeft, toLeft) {
+  // fromLeft 属于当前章；toLeft 属于 toSrc（章内翻页 = 当前章，跨章 = 相邻章）
+  function mountSpreadCurl(dir, fromLeft, toLeft, toSrc = curSrc()) {
     spCurl.dir = dir; spCurl.fromLeft = fromLeft; spCurl.toLeft = toLeft;
+    const fromSrc = curSrc();
     dUnderLeft.innerHTML = ""; dUnderRight.innerHTML = "";
     dFrontInner.innerHTML = ""; dBackInner.innerHTML = "";
     dBackWrap.classList.toggle("dir-prev", dir === "prev");
     if (dir === "next") {
-      dUnderLeft.appendChild(buildSpreadPageNode(fromLeft, "left"));
-      dUnderRight.appendChild(buildSpreadPageNode(toLeft + 1, "right"));
+      dUnderLeft.appendChild(buildSpreadPageNode(fromLeft, "left", fromSrc));
+      dUnderRight.appendChild(buildSpreadPageNode(toLeft + 1, "right", toSrc));
       dFront.style.left = `${deskDims.halfW}px`;
-      dFrontInner.appendChild(buildSpreadPageNode(fromLeft + 1, "right"));
-      dBackInner.appendChild(buildSpreadPageNode(toLeft, "left"));
+      dFrontInner.appendChild(buildSpreadPageNode(fromLeft + 1, "right", fromSrc));
+      dBackInner.appendChild(buildSpreadPageNode(toLeft, "left", toSrc));
     } else {
-      dUnderLeft.appendChild(buildSpreadPageNode(toLeft, "left"));
-      dUnderRight.appendChild(buildSpreadPageNode(fromLeft + 1, "right"));
+      dUnderLeft.appendChild(buildSpreadPageNode(toLeft, "left", toSrc));
+      dUnderRight.appendChild(buildSpreadPageNode(fromLeft + 1, "right", fromSrc));
       dFront.style.left = "0px";
-      dFrontInner.appendChild(buildSpreadPageNode(fromLeft, "left"));
-      dBackInner.appendChild(buildSpreadPageNode(toLeft + 1, "right"));
+      dFrontInner.appendChild(buildSpreadPageNode(fromLeft, "left", fromSrc));
+      dBackInner.appendChild(buildSpreadPageNode(toLeft + 1, "right", toSrc));
     }
     dCurlStage.hidden = false;
     syncFigMasksIn(dCurlStage, ".sp-curl-under-left, .sp-curl-under-right, .sp-curl-front, .sp-curl-back-plane");
@@ -774,112 +853,20 @@ export function mountPaperReader({
 
   function unmountSpreadCurl() {
     cancelAnimationFrame(spCurl.rafId);
-    spCurl.active = false; spCurl.animating = false; spCurl.startedDrag = false;
+    spCurl.active = false; spCurl.animating = false; spCurl.startedDrag = false; spCurl.cross = null;
     dCurlStage.hidden = true;
     dUnderLeft.innerHTML = ""; dUnderRight.innerHTML = "";
     dFrontInner.innerHTML = ""; dBackInner.innerHTML = "";
   }
 
+
+  const dCurlEls = { front: dFront, backPlane: dBackPlane, underShadow: dUnderShadow, frontEdge: dFrontEdge, backShade: dBackShade };
   function renderSpreadCurlAt(fx, fy, startY) {
-    const SP_W = deskDims.halfW, SP_H = deskDims.bookH, SPREAD_W = SP_W * 2;
-    const night = isNight();
-    const clampedX = Math.max(0, Math.min(SPREAD_W, fx));
-
-    if (spCurl.dir === "next") {
-      const u = (SPREAD_W - clampedX) / SPREAD_W;
-      let px = clampedX - SP_W;
-      const lift = Math.max(0, (startY - fy) * 0.65) + Math.sin(u * Math.PI) * 42;
-      let py = SP_H - Math.max(6 * Math.min(1, u * 5), Math.min(SP_H * 0.42, lift));
-      const dBot = Math.hypot(px, py - SP_H);
-      if (dBot > SP_W - 0.5) { const k = (SP_W - 0.5) / dBot; px *= k; py = SP_H + (py - SP_H) * k; }
-      const maxDiag = Math.hypot(SP_W, SP_H) - 1;
-      const dTop = Math.hypot(px, py);
-      if (dTop > maxDiag) { const k = maxDiag / dTop; px *= k; py *= k; }
-      if (py > SP_H - 0.5) py = SP_H - 0.5;
-      if (px > SP_W - 1.5) px = SP_W - 1.5;
-
-      const vx = px - SP_W, vy = py - SP_H, len = Math.hypot(vx, vy);
-      if (len < 1.5) {
-        dFront.style.clipPath = "none"; dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-        dUnderShadow.style.opacity = "0"; dFrontEdge.style.opacity = "0"; return u;
-      }
-      const nx = vx / len, ny = vy / len, mx = (SP_W + px) * 0.5, my = (SP_H + py) * 0.5;
-      dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx, my, nx, ny));
-      dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx, my, nx, -ny));
-      const r11 = 1 - 2 * nx * nx, r12 = -2 * nx * ny, r21 = r12, r22 = 1 - 2 * ny * ny;
-      const dot = mx * nx + my * ny, rx = 2 * dot * nx, ry = 2 * dot * ny;
-      dBackPlane.style.transform = `matrix(${(-r11).toFixed(6)},${(-r21).toFixed(6)},${r12.toFixed(6)},${r22.toFixed(6)},${(SP_W + r11 * SP_W + rx).toFixed(2)},${(r21 * SP_W + ry).toFixed(2)})`;
-
-      const gmx = SP_W + mx, gmy = my;
-      const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
-      const s = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
-      const castW = Math.round(36 + 38 * s);
-      const underAlpha = (night ? 0.64 : 0.38) * Math.min(1, s * 1.45);
-      dUnderShadow.style.opacity = "1";
-      dUnderShadow.style.transform = `translate(${gmx.toFixed(1)}px,${gmy.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1100px)`;
-      dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha * 0.44).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
-
-      const frontAlpha = (night ? 0.24 : 0.11) * s;
-      dFrontEdge.style.opacity = "1";
-      dFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1100px)`;
-      dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha.toFixed(3)}) 0px, transparent 18px)`;
-
-      const bAngle = Math.atan2(-ny, nx) * 180 / Math.PI;
-      const curlDepth = Math.max(30, Math.min(155, len * 0.44));
-      dBackShade.style.transform = `translate(${(SP_W - mx).toFixed(1)}px,${my.toFixed(1)}px) rotate(${bAngle.toFixed(2)}deg) translate(0px,-1100px)`;
-      dBackShade.style.background = !night
-        ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s + 0.06).toFixed(3)}) ${Math.round(curlDepth * 0.26)}px, rgba(255,252,244,${(0.14 * s).toFixed(3)}) ${Math.round(curlDepth * 0.60)}px, rgba(56,42,22,${(0.11 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`
-        : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.60)}px, rgba(0,0,0,${(0.20 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`;
-      return u;
-    }
-
-    const u = clampedX / SPREAD_W;
-    let px = clampedX;
-    const lift = Math.max(0, (startY - fy) * 0.65) + Math.sin(u * Math.PI) * 42;
-    let py = SP_H - Math.max(6 * Math.min(1, u * 5), Math.min(SP_H * 0.42, lift));
-    const dBot = Math.hypot(px - SP_W, py - SP_H);
-    if (dBot > SP_W - 0.5) { const k = (SP_W - 0.5) / dBot; px = SP_W + (px - SP_W) * k; py = SP_H + (py - SP_H) * k; }
-    const maxDiag = Math.hypot(SP_W, SP_H) - 1;
-    const dTop = Math.hypot(px - SP_W, py);
-    if (dTop > maxDiag) { const k = maxDiag / dTop; px = SP_W + (px - SP_W) * k; py *= k; }
-    if (py > SP_H - 0.5) py = SP_H - 0.5;
-    if (px < 1.5) px = 1.5;
-
-    const vx = px, vy = py - SP_H, len = Math.hypot(vx, vy);
-    if (len < 1.5) {
-      dFront.style.clipPath = "none"; dBackPlane.style.clipPath = "polygon(0 0,0 0,0 0)";
-      dUnderShadow.style.opacity = "0"; dFrontEdge.style.opacity = "0"; return u;
-    }
-    const nx = vx / len, ny = vy / len, mx = px * 0.5, my = (SP_H + py) * 0.5;
-    dFront.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, mx, my, nx, ny));
-    dBackPlane.style.clipPath = polyToCss(clipRectByHalfPlane(SP_W, SP_H, SP_W - mx, my, nx, -ny));
-    const r11 = 1 - 2 * nx * nx, r12 = -2 * nx * ny, r21 = r12, r22 = 1 - 2 * ny * ny;
-    const dot = mx * nx + my * ny, rx = 2 * dot * nx, ry = 2 * dot * ny;
-    dBackPlane.style.transform = `matrix(${(-r11).toFixed(6)},${(-r21).toFixed(6)},${r12.toFixed(6)},${r22.toFixed(6)},${(r11 * SP_W + rx).toFixed(2)},${(r21 * SP_W + ry).toFixed(2)})`;
-
-    const angleDeg = Math.atan2(-ny, -nx) * 180 / Math.PI;
-    const s = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
-    const castW = Math.round(36 + 38 * s);
-    const underAlpha = (night ? 0.64 : 0.38) * Math.min(1, s * 1.45);
-    dUnderShadow.style.opacity = "1";
-    dUnderShadow.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${angleDeg.toFixed(2)}deg) translate(0px,-1100px)`;
-    dUnderShadow.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "34,24,12"},${underAlpha.toFixed(3)}) 0px, rgba(${night ? "0,0,0" : "34,24,12"},${(underAlpha * 0.44).toFixed(3)}) ${Math.round(castW * 0.44)}px, transparent ${castW}px)`;
-
-    const frontAlpha = (night ? 0.24 : 0.11) * s;
-    dFrontEdge.style.opacity = "1";
-    dFrontEdge.style.transform = `translate(${mx.toFixed(1)}px,${my.toFixed(1)}px) rotate(${(angleDeg + 180).toFixed(2)}deg) translate(0px,-1100px)`;
-    dFrontEdge.style.background = `linear-gradient(90deg, rgba(${night ? "0,0,0" : "44,32,16"},${frontAlpha.toFixed(3)}) 0px, transparent 18px)`;
-
-    const bAngle = Math.atan2(-ny, nx) * 180 / Math.PI;
-    const curlDepth = Math.max(30, Math.min(155, len * 0.44));
-    dBackShade.style.transform = `translate(${(SP_W - mx).toFixed(1)}px,${my.toFixed(1)}px) rotate(${bAngle.toFixed(2)}deg) translate(0px,-1100px)`;
-    dBackShade.style.background = !night
-      ? `linear-gradient(90deg, rgba(46,34,18,${(0.24 * s + 0.04).toFixed(3)}) 0px, rgba(255,253,246,${(0.42 * s + 0.06).toFixed(3)}) ${Math.round(curlDepth * 0.26)}px, rgba(255,252,244,${(0.14 * s).toFixed(3)}) ${Math.round(curlDepth * 0.60)}px, rgba(56,42,22,${(0.11 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`
-      : `linear-gradient(90deg, rgba(0,0,0,${(0.42 * s + 0.06).toFixed(3)}) 0px, rgba(242,232,212,${(0.09 * s + 0.02).toFixed(3)}) ${Math.round(curlDepth * 0.28)}px, rgba(242,232,212,${(0.03 * s).toFixed(3)}) ${Math.round(curlDepth * 0.60)}px, rgba(0,0,0,${(0.20 * s).toFixed(3)}) ${Math.round(curlDepth)}px, transparent ${Math.round(curlDepth * 1.45)}px)`;
-    return u;
+    return drawSpreadCurl(dCurlEls, spCurl.dir, deskDims.halfW, deskDims.bookH, fx, fy, startY, isNight());
   }
 
-  function animateSpreadCurlTo(targetFx, targetFy, commitLeftIdx) {
+  // commit：null = 弹回；数字 = 本章落脚左页；函数 = 落定后执行（跨章换章）
+  function animateSpreadCurlTo(targetFx, targetFy, commit) {
     spCurl.animating = true;
     const fx0 = spCurl.fx, fy0 = spCurl.fy, sy = spCurl.startY;
     const dur = Math.max(190, Math.min(380, Math.abs(targetFx - fx0) * 0.55));
@@ -892,10 +879,12 @@ export function mountPaperReader({
       renderSpreadCurlAt(spCurl.fx, spCurl.fy, sy);
       if (k < 1) spCurl.rafId = requestAnimationFrame(tick);
       else {
-        const shouldCommit = commitLeftIdx !== null;
         unmountSpreadCurl();
-        if (shouldCommit) {
-          curPageIdx = commitLeftIdx;
+        if (typeof commit === "function") {
+          commit();
+          playFlipSound();
+        } else if (commit !== null && commit !== undefined) {
+          curPageIdx = commit;
           renderCurrentView(false, true);
           playFlipSound();
         }
@@ -905,26 +894,39 @@ export function mountPaperReader({
   }
 
   function flipSpreadNext() {
-    if (spCurl.animating) return;
+    if (spCurl.animating || spCurl.active) return;
+    const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (curPageIdx + 2 < pages.length) {
-      const W = deskDims.halfW * 2, H = deskDims.bookH;
       mountSpreadCurl("next", curPageIdx, curPageIdx + 2);
       spCurl.active = true; spCurl.fx = W - 24; spCurl.fy = H - 50; spCurl.startY = H - 50;
       animateSpreadCurlTo(0, H - 12, curPageIdx + 2);
     } else if (paginationComplete) {
-      stepNextChapter();
+      const nb = readyNeighbor("next");
+      if (!nb) { stepNextChapter(); return; }
+      // 跨章：右页卷过去，背面是下一章第 1 页、底下露出第 2 页
+      mountSpreadCurl("next", curPageIdx, 0, nbSrc(nb));
+      spCurl.cross = nb; spCurl.crossLand = 0;
+      spCurl.active = true; spCurl.fx = W - 24; spCurl.fy = H - 50; spCurl.startY = H - 50;
+      animateSpreadCurlTo(0, H - 12, () => switchChapter(nb, 0));
     }
   }
 
   function flipSpreadPrev() {
-    if (spCurl.animating) return;
+    if (spCurl.animating || spCurl.active) return;
+    const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (curPageIdx - 2 >= 0) {
-      const W = deskDims.halfW * 2, H = deskDims.bookH;
       mountSpreadCurl("prev", curPageIdx, curPageIdx - 2);
       spCurl.active = true; spCurl.fx = 24; spCurl.fy = H - 50; spCurl.startY = H - 50;
       animateSpreadCurlTo(W, H - 12, curPageIdx - 2);
     } else {
-      stepPrevChapter();
+      const nb = ch > 0 ? readyNeighbor("prev") : null;
+      if (!nb) { stepPrevChapter(); return; }
+      // 跨章：左页卷回来，落在上一章最后一个跨页
+      const land = landingIndex("prev", true, nb.pages.length);
+      mountSpreadCurl("prev", curPageIdx, land, nbSrc(nb));
+      spCurl.cross = nb; spCurl.crossLand = land;
+      spCurl.active = true; spCurl.fx = 24; spCurl.fy = H - 50; spCurl.startY = H - 50;
+      animateSpreadCurlTo(W, H - 12, () => switchChapter(nb, land));
     }
   }
 
@@ -961,6 +963,17 @@ export function mountPaperReader({
       } else if (dx > 2 && spCurl.startX < deskDims.halfW && curPageIdx - 2 >= 0) {
         spCurl.startedDrag = spCurl.active = true;
         mountSpreadCurl("prev", curPageIdx, curPageIdx - 2);
+      } else if (dx < -2 && spCurl.startX > deskDims.halfW && curPageIdx + 2 >= pages.length && paginationComplete && readyNeighbor("next")) {
+        const nb = readyNeighbor("next");
+        spCurl.startedDrag = spCurl.active = true;
+        spCurl.cross = nb; spCurl.crossLand = 0;
+        mountSpreadCurl("next", curPageIdx, 0, nbSrc(nb));
+      } else if (dx > 2 && spCurl.startX < deskDims.halfW && curPageIdx === 0 && ch > 0 && readyNeighbor("prev")) {
+        const nb = readyNeighbor("prev");
+        const land = landingIndex("prev", true, nb.pages.length);
+        spCurl.startedDrag = spCurl.active = true;
+        spCurl.cross = nb; spCurl.crossLand = land;
+        mountSpreadCurl("prev", curPageIdx, land, nbSrc(nb));
       } else if (dx < -45 && spCurl.startX > deskDims.halfW && curPageIdx + 2 >= pages.length && paginationComplete) {
         spCurl.pointerId = null;
         stepNextChapter();
@@ -981,15 +994,16 @@ export function mountPaperReader({
     try { dSpreadBook.releasePointerCapture(e.pointerId); } catch (err) {}
     const W = deskDims.halfW * 2, H = deskDims.bookH;
     if (spCurl.startedDrag && spCurl.active) {
+      const nb = spCurl.cross, land = spCurl.crossLand;
       if (spCurl.dir === "next") {
         const u = (W - spCurl.fx) / W;
         (u > 0.45 || (spCurl.vx < -0.5 && u > 0.14))
-          ? animateSpreadCurlTo(0, H - 12, curPageIdx + 2)
+          ? animateSpreadCurlTo(0, H - 12, nb ? () => switchChapter(nb, land) : curPageIdx + 2)
           : animateSpreadCurlTo(W, H, null);
       } else {
         const u = spCurl.fx / W;
         (u > 0.45 || (spCurl.vx > 0.5 && u > 0.14))
-          ? animateSpreadCurlTo(W, H - 12, curPageIdx - 2)
+          ? animateSpreadCurlTo(W, H - 12, nb ? () => switchChapter(nb, land) : curPageIdx - 2)
           : animateSpreadCurlTo(0, H, null);
       }
       return;
@@ -1002,7 +1016,7 @@ export function mountPaperReader({
 
   dSpreadBook.addEventListener("click", (e) => {
     if (spCurl.startedDrag || spCurl.active) return;
-    if (e.target.closest("[data-next-ch]")) { stepNextChapter(); return; }
+    if (e.target.closest("[data-next-ch]")) { flipSpreadNext(); return; }
     const z = e.target.closest("[data-zoom-src]");
     if (z) { openLightbox(z.dataset.zoomSrc); return; }
     const m = e.target.closest("mark[data-id], .ink-mark[data-id]");
@@ -1027,9 +1041,9 @@ export function mountPaperReader({
   dBtnSound.addEventListener("click", () => setSetting("flipSound", getSettings().flipSound === "off" ? "on" : "off"));
 
   /* ---------- 桌面右栏真批注面板 ---------- */
-  function mountDeskPanel() {
+  function mountDeskPanel(tab = null) {
     if (panel) return;
-    const initialTab = query.panel === "highlight" || query.panel === "thought" ? query.panel : "thought";
+    const initialTab = tab || (query.panel === "highlight" || query.panel === "thought" ? query.panel : "thought");
     panel = mountPanel(dPanelHost, {
       slug, curCh: ch, tab: initialTab,
       onJump: (targetCh, id) => jumpToAnno(targetCh, id),
@@ -1047,6 +1061,18 @@ export function mountPaperReader({
     panel._obs = observer;
   }
   if (isDesktop()) mountDeskPanel();
+
+  /** 换章后右栏面板跟到新章（curCh 在 mountPanel 里是定死的）：换一个干净的容器重挂，保留当前标签页 */
+  function remountDeskPanel() {
+    const onTab = dPanelHost.querySelector(".ptabs button.on");
+    const tab = onTab && (onTab.dataset.tab === "highlight" || onTab.dataset.tab === "thought") ? onTab.dataset.tab : "thought";
+    if (panel && panel._obs) panel._obs.disconnect();
+    panel = null;
+    const fresh = dPanelHost.cloneNode(false); // 不带子节点、不带旧 click 监听
+    dPanelHost.replaceWith(fresh);
+    dPanelHost = fresh;
+    mountDeskPanel(tab);
+  }
 
   /* ---------- 选字划线 / 写想法（严格限同一段落片段内，跨段或跨页片段直接拒绝） ---------- */
   function getPaperSelectionInfo() {
@@ -1094,14 +1120,15 @@ export function mountPaperReader({
   popEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-kind]"); if (!b || !pendingSel) return;
     const pend = pendingSel;
+    const annoCh = ch; // 记下写批注时的章（之后原地换章也不串）
     popEl.hidden = true;
     window.getSelection()?.removeAllRanges();
     openCompose({
-      slug, ch, anchor: pend.text, p: pend.p, o: pend.o, kind: b.dataset.kind,
+      slug, ch: annoCh, anchor: pend.text, p: pend.p, o: pend.o, kind: b.dataset.kind,
       book: { authorActor: authorActor(book) },
       onSaved: async () => {
-        await reloadChapterAnnos(slug, ch);
-        if (disposed) return;
+        await reloadChapterAnnos(slug, annoCh);
+        if (disposed || annoCh !== ch) return;
         refreshAnnotations();
       },
     });
@@ -1116,7 +1143,7 @@ export function mountPaperReader({
 
   /* ---------- 章节语音挂载（浮层/左栏，隐藏不销毁） ---------- */
   function attachAudioToCurrentHost() {
-    if (!mediaData || !mediaData.audio || !mediaData.audio.length) return;
+    if (!mediaData || !mediaData.audio || !mediaData.audio.length) return; // 换章时 mediaData 跟着换
     const host = isDesktop() ? dAudioSlot : mAudioSlot;
     const other = isDesktop() ? mAudioSlot : dAudioSlot;
     other.hidden = true;
@@ -1190,6 +1217,7 @@ export function mountPaperReader({
     }
     if (activePaginator) { activePaginator.cancel(); activePaginator = null; }
     if (measurer) { measurer.dispose(); measurer = null; }
+    nbStore.drop(); // 行格要重算：相邻章的预分页作废，排完后按位置重新预取
 
     try {
       await waitForFonts(1500);
@@ -1270,6 +1298,7 @@ export function mountPaperReader({
           } else {
             updateStatAndProgress(true);
           }
+          maybePrefetch();
         },
       });
     } catch (err) {
@@ -1290,13 +1319,11 @@ export function mountPaperReader({
     if (e.key === "ArrowRight" || e.key === "PageDown") {
       e.preventDefault();
       if (isDesktop()) flipSpreadNext();
-      else if (curPageIdx < pages.length - 1) { curPageIdx++; renderCurrentView(true); playFlipSound(); }
-      else if (paginationComplete) stepNextChapter();
+      else mobileNext();
     } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
       e.preventDefault();
       if (isDesktop()) flipSpreadPrev();
-      else if (curPageIdx > 0) { curPageIdx--; renderCurrentView(true); playFlipSound(); }
-      else stepPrevChapter();
+      else mobilePrev();
     }
   }
   window.addEventListener("keydown", onKeyDown);
@@ -1344,14 +1371,21 @@ export function mountPaperReader({
   }
   window.addEventListener("nook:settings", onSettingsChange);
 
-  // 章节媒体到达后：挂载语音条；若有横幅则在有需要时重分页补入横幅整格
-  mediaP.then((m) => {
-    if (disposed || failed || !m) return;
-    const hadBanner = !!(mediaData && mediaData.banner);
-    mediaData = m;
-    attachAudioToCurrentHost();
-    if (m.banner && !hadBanner && pages.length) runPagination(true);
-  });
+  // 章节媒体到达后：挂载语音条；若有横幅则在有需要时重分页补入横幅整格。
+  // 原地换章后对新章再挂一次；回来时已经换到别的章就不认（myCh 守着）
+  function watchMedia() {
+    const myCh = ch;
+    const p = mediaP;
+    if (!p || typeof p.then !== "function") return;
+    p.then((m) => {
+      if (disposed || failed || !m || ch !== myCh) return;
+      const hadBanner = !!(mediaData && mediaData.banner);
+      mediaData = m;
+      attachAudioToCurrentHost();
+      if (m.banner && !hadBanner && pages.length) runPagination(true);
+    });
+  }
+  watchMedia();
 
   function cleanupAll() {
     if (disposed) return;
@@ -1365,6 +1399,7 @@ export function mountPaperReader({
     if (measurer) { measurer.dispose(); measurer = null; }
     if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
     if (audioMount) { audioMount.dispose(); audioMount = null; }
+    nbStore.drop();
     if (panel && panel._obs) { panel._obs.disconnect(); panel._obs = null; }
     panel = null;
     // 注意：翻页短音的 AudioContext 是全局单例，不在阅读器清理时关闭，避免跨章切页把刚触发的落页声截断

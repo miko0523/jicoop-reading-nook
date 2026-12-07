@@ -10,7 +10,7 @@ import { markOpened } from "./unread.js?v=v1";
 import { loadChapterMedia, mountChapterMedia, openLightbox } from "./chapter-media.js?v=v1";
 import { placeFigures, figuresHtml } from "./read-figures.js?v=v1";
 import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v1";
-import { createProgressGate } from "./paper-paginate.js?v=v1";
+import { createProgressGate, readHash } from "./paper-paginate.js?v=v1";
 import { mountPaperReader } from "./paper-reader.js?v=v1";
 
 export { placeAnnos };
@@ -268,20 +268,66 @@ function maybeFinish(ratio) {
 
 export function disposeReader() {
   if (ctx) ctx.dispose();
+  // 12/6：纸书加载态在 ctx 建好之前就挂了 body 类；中途换页（或出错）也要摘掉，别把纸书底色带到书架
+  document.body.classList.remove("in-paper-reader");
+  delete document.documentElement.dataset.paperBoot;
+}
+
+/** 章节题目组合（主人第三条）：章节有自己的题目 → 小字"第 N 章"、大字章节题；只有"第N章" → 大字用书名 */
+function chapterMeta(book, ch) {
+  const rawTitle = String(book.chapters[ch] || "");
+  const onlyNo = /^第\s*[0-9一二三四五六七八九十百]+\s*[章节部分回]\s*$/.test(rawTitle.trim());
+  return { heading: rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book.title, chapLabelStr: chapterLabel(ch) };
+}
+
+/**
+ * 12/6 纸书模式的加载态：和阅读页同一套外框（手机单页纸 / 电脑书桌 + 摊开的书），
+ * 纸书底色纸纹、提示字用纸书宋体与墨色、放在版心起头的位置，不再先闪默认主题的「翻到这一章…」。
+ */
+function paperLoadingHtml(text, title = "") {
+  const hint = `<div class="paper-loading-hint">${esc(text)}</div>`;
+  return `<div class="paper-root paper-loading" data-paper-loading="1">
+    <div class="paper-mobile-shell"><div class="paper-sheen"></div><div class="paper-book">
+      <div class="folio-head"><span>${esc(title)}</span><span></span></div><div class="folio-line"></div>
+      <div class="page-viewport"><section class="book-page-sheet">${hint}</section></div>
+      <div class="folio-foot"><span></span></div>
+    </div></div>
+    <div class="paper-desktop-shell"><aside class="desk-left"></aside>
+      <div class="spread-stage-wrap"><div class="spread-book"><div class="spread-static">
+        <div class="spread-half"><div class="sp-page"><div class="sp-head"><span>${esc(title)}</span><span></span></div><div class="sp-line"></div><div class="sp-body"><div class="sp-grid-box">${hint}</div></div><div class="sp-foot"></div></div></div>
+        <div class="spread-half"><div class="sp-page"><div class="sp-head"><span></span><span></span></div><div class="sp-line"></div><div class="sp-body"></div><div class="sp-foot"></div></div></div>
+      </div><div class="spine-gutter"></div></div>
+      <div class="spread-subhint" aria-hidden="true"><button type="button" tabindex="-1">‹ 上一页</button><span>·</span><button type="button" tabindex="-1">下一页 ›</button></div></div>
+      <aside class="desk-right"></aside>
+    </div>
+  </div>`;
 }
 
 export async function renderReader(root, slug, ch, query, isCurrent = () => true) {
-  root.innerHTML = `<div class="loading label">翻到这一章…</div>`;
+  // 纸书设置下：渲染占位之前就切到纸书外观（body 类同一任务里挂上，浏览器不会先画一帧默认主题）
+  const paperWanted = getSettings().pageStyle === "paper";
+  delete document.documentElement.dataset.paperBoot;
+  if (paperWanted) {
+    document.body.classList.add("in-paper-reader");
+    root.innerHTML = paperLoadingHtml("翻到这一章…");
+  } else {
+    root.innerHTML = `<div class="loading label">翻到这一章…</div>`;
+  }
+  const failPage = (html) => {
+    document.body.classList.remove("in-paper-reader");
+    root.innerHTML = html;
+  };
   // 章节素材清单和书目、正文并行取——正文插图要在首次生成 .read、恢复进度之前就位
-  const mediaP = loadChapterMedia(slug, ch);
+  let mediaP = loadChapterMedia(slug, ch); // 纸书原地换章时换成新章的
   const book = await findBook(slug);
   if (!isCurrent()) return;
-  if (!book || !(ch >= 0 && ch < book.chapters.length)) { root.innerHTML = `<div class="err">没找到这一章。<a href="#/">← 回书架</a></div>`; return; }
+  if (!book || !(ch >= 0 && ch < book.chapters.length)) { failPage(`<div class="err">没找到这一章。<a href="#/">← 回书架</a></div>`); return; }
+  if (paperWanted) { const h = root.querySelector(".paper-loading .folio-head span"); if (h) h.textContent = book.title; }
   let annosReady = false;
   const annosP = loadBookAnnotations(book).then((loaded) => { annosReady = loaded; return loaded; });
   let chapter;
   try { chapter = await api.chapter(slug, ch); } catch (e) {
-    if (isCurrent()) root.innerHTML = `<div class="err">这一章读不出来（${esc(e.message)}）。<a href="#/book/${encodeURIComponent(slug)}">← 回书页</a></div>`;
+    if (isCurrent()) failPage(`<div class="err">这一章读不出来（${esc(e.message)}）。<a href="#/book/${encodeURIComponent(slug)}">← 回书页</a></div>`);
     return;
   }
   const paras = String(chapter.text || "").split("\n").map((s) => s.trim()).filter(Boolean);
@@ -293,20 +339,41 @@ export async function renderReader(root, slug, ch, query, isCurrent = () => true
   const myCtx = ctx; // 异步回来的东西只认这一次阅读实例（复核：快速换书时旧响应不许挂进新页）
   if (bookStatus(book) === "unread") api.setLibrary(slug, "reading").then((ok) => { if (ok) store.library[slug] = "reading"; });
   markOpened(slug); // 最近打开（本机兜底，见 store.lastReadAt）
-  const prev = ch > 0 ? `<a href="#/read/${encodeURIComponent(slug)}/${ch - 1}">← 上一章</a>` : `<a class="none">·</a>`;
-  const next = ch + 1 < book.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
   const legend = `<span class="legend">${legendHtml()}</span>`;
-  // 标题组合（主人第三条）：章节有自己的题目 → 小字"第 N 章"、大字章节题；只有"第N章" → 大字用书名。右上角只留齿轮。
-  const rawTitle = String(book.chapters[ch] || "");
-  const onlyNo = /^第\s*[0-9一二三四五六七八九十百]+\s*[章节部分回]\s*$/.test(rawTitle.trim());
-  const heading = rawTitle.trim() && !onlyNo ? stripChapterNo(rawTitle) : book.title;
-  const chapLabelStr = chapterLabel(ch);
+  // 标题组合见 chapterMeta；右上角只留齿轮。纸书原地换章后 heading / chapLabelStr / mediaP / ch 会被改写
+  let { heading, chapLabelStr } = chapterMeta(book, ch);
+
+  // 12/6 纸书跨章原地卷页：给纸书阅读器取相邻章（与上面首章同一套：正文 + 插图清单限时等 + 横幅语音）
+  async function loadChapterData(c) {
+    const mP = loadChapterMedia(slug, c);
+    const got = await api.chapter(slug, c);
+    const ps = String(got.text || "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const m = await within(mP, FIG_WAIT_MS);
+    const fg = placeFigures(m ? m.images : [], ps.length, m ? m.base : "");
+    const meta = chapterMeta(book, c);
+    return { paras: ps, figs: fg, media: m, mediaP: mP, heading: meta.heading, chapLabel: meta.chapLabelStr };
+  }
+  // 纸书阅读器原地换到相邻章：改 ctx（进度/批注/选字都认它）、地址栏用 pushState（不触发 hashchange，路由不重挂）
+  function onPaperChapterChange(info) {
+    if (ctx !== myCtx) return;
+    ch = info.ch;
+    heading = info.heading; chapLabelStr = info.chapLabel; mediaP = info.mediaP;
+    query = {};
+    Object.assign(ctx, {
+      ch: info.ch, paras: info.paras, figs: info.figs, pages: paginateCount(info.paras),
+      maxRatio: 0, pending: null,
+    });
+    try { history.pushState(history.state, "", readHash(slug, info.ch)); } catch (e) { /* 极老浏览器：地址栏不跟，功能照常 */ }
+    markOpened(slug);
+  }
 
   // 实时监听「页面风格」切换：保持当前章节和阅读位置原地切换默认 ↔ 纸书，不重拉接口
   let modeCleanup = () => {};
   function mountDefaultView(restoreAnchor, { skipInitialSave = false } = {}) {
     document.body.classList.remove("in-paper-reader");
     ctx.paper = null;
+    const prev = ch > 0 ? `<a href="#/read/${encodeURIComponent(slug)}/${ch - 1}">← 上一章</a>` : `<a class="none">·</a>`;
+    const next = ch + 1 < book.chapters.length ? `<a href="#/read/${encodeURIComponent(slug)}/${ch + 1}">下一章 →</a>` : `<a href="#/book/${encodeURIComponent(slug)}">回到书页 →</a>`;
     root.innerHTML = `
       <div class="read-page">
         <div class="read-topbar" id="read-topbar"><a href="#/">← 书架</a><span class="tb-sep">·</span><span class="tb-title">${esc(book.title)}</span><span class="tb-sep">·</span><span>第 ${ch + 1} 章</span></div>
@@ -422,7 +489,8 @@ export async function renderReader(root, slug, ch, query, isCurrent = () => true
     };
     try {
       ctx.paper = mountPaperReader({
-        root, slug, ch, book, paras, figs, mediaP, query,
+        // 用 ctx 里的正文：纸书原地换过章、再切模式/兜底时，拿到的是当前章不是首章
+        root, slug, ch, book, paras: ctx.paras, figs: ctx.figs, mediaP, query,
         heading, chapLabel: chapLabelStr,
         initialAnchor: restoreAnchor || null,
         goChapter,
@@ -431,6 +499,8 @@ export async function renderReader(root, slug, ch, query, isCurrent = () => true
         onOpenToc: openTocSheet,
         onOpenPanelSheet: openPanelSheet,
         onFallback: fallbackToDefault,
+        loadChapter: loadChapterData,
+        onChapterChange: onPaperChapterChange,
       });
       modeCleanup = () => {
         if (myCtx.paper) { myCtx.paper.dispose(); myCtx.paper = null; }
