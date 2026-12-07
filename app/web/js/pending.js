@@ -1,9 +1,9 @@
 // 待看（"追债"）：主人写了、AI 成员还没回的批注。走现有 GET /api/pending（不带任何人回复的条目），按书分组。
 // 方向和书签/红点相反：书签 = AI 成员回了主人没看；待看 = 主人写了 AI 成员还没回。
 // 视觉第二版：按书折叠仍默认收起（9/28 主人），展开后电脑两列批注卡、手机单列；点卡片跳到正文那一条（?a=<id>）。
-import { api } from "./api.js?v=v1";
-import { loadAll, store, annoKind } from "./store.js?v=v1";
-import { esc, chapterLabel, person, avatar } from "./people.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { loadAll, store, annoKind } from "./store.js?v=v2";
+import { esc, chapterLabel, person, avatar } from "./people.js?v=v2";
 
 function whoLine(a) {
   if (!("notify" in a) || a.notify === null || a.notify === undefined) return "老规矩：三个人都看得到";

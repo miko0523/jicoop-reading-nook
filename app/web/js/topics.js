@@ -1,8 +1,8 @@
 // 选题信箱（添书页左栏「请他们写」）：走现有 GET/POST /api/topics。公网匿名模式下后端单独放行 POST /api/topics（app.py do_POST 顶部），
 // 口令模式下靠登录会话；两种都不用前端另做判断，失败就把后端的话原样给主人看。
 // 视觉第二版：从单独的 #/topics 页收进添书页（add.js），功能不变：投递、等待回应、已有回应（认领人 / 连载进度 / 更新节奏）。
-import { api } from "./api.js?v=v1";
-import { esc, toast, person } from "./people.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { esc, toast, person } from "./people.js?v=v2";
 
 const CAD = { daily: "日更", alternate: "隔日", free: "随缘" };
 

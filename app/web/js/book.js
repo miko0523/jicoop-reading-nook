@@ -1,11 +1,11 @@
 // 书详情页（视觉第二版）：电脑左右两栏——左栏一张信息卡（书名、作者/状态/章数、首句摘录、更新与划线/想法/给你的统计，
 // 封面图淡淡模糊印在卡底下，「继续读」按钮在卡里），右栏章节目录（序号、章名、日期、读过/读到这里/N 条给你/新章胶囊）；手机上下排。
 // 「← 书架」收进顶栏（app.js 按路由显示）。数据与交互同旧版：打开书 = 新章看过了；目录点哪章进哪章；继续读落在上次停的地方。
-import { api } from "./api.js?v=v1";
-import { chapterDateLabel, findBook, loadBookAnnotations, serialTag, progressOf, resumeOf, counts, bookUnread, bookStatus } from "./store.js?v=v1";
-import { esc, chapterLabel } from "./people.js?v=v1";
-import { markChaptersSeen, seenChapterCount } from "./unread.js?v=v1";
-import { coverOf, coverSync } from "./covers.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { chapterDateLabel, findBook, loadBookAnnotations, serialTag, progressOf, resumeOf, counts, bookUnread, bookStatus } from "./store.js?v=v2";
+import { esc, chapterLabel } from "./people.js?v=v2";
+import { markChaptersSeen, seenChapterCount } from "./unread.js?v=v2";
+import { coverOf, coverSync } from "./covers.js?v=v2";
 
 function dayTag(book, i) {
   const day = chapterDateLabel(book, i);

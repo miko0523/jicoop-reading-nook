@@ -2,7 +2,7 @@
 // 清单约定（后端 chapter_media / media_tx）：images = [{after_p, src, w, h}]，after_p = 图跟在第几段后面
 // （与 reader.js 切段同口径：按 \n 切、trim、丢空行后的 0 基序号；-1 = 章首），src 相对章素材目录（img/NN.ext）。
 // 纯函数：不碰 DOM、不联网，方便以后单测。<figure> 不带 data-pi、不进 ctx.paras——批注的段落序号一格不变。
-import { esc } from "./people.js?v=v1";
+import { esc } from "./people.js?v=v2";
 
 const SRC_RE = /^[\w-]+(?:\/[\w-]+)*\.(?:png|jpe?g|webp)$/i; // 只认后端起的名字形状，不收 .. / 绝对路径 / 协议
 const isDim = (v) => Number.isInteger(v) && v > 0;

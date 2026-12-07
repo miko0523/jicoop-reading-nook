@@ -3,7 +3,7 @@
 //   GET  /api/reader/unread[?book=<slug>]  → {books:[{book,count,bookmark_actors,items:[{annotation_id,chapter,actor,at}]}]}
 //   POST /api/reader/seen {book, items:[{annotation_id, actor}]} → {ok, marked}（幂等；400 = 条目不存在，不重试）
 // localStorage 只在接口不可达时降级用，并把 source 标成 "local"，UI 上不假装已同步。
-import { apiFetch } from "./runtime.js?v=v1";
+import { apiFetch } from "./runtime.js?v=v2";
 // 新章小圆点 / 最近打开时间没有后端，仍是本机记录。
 const SEEN_KEY = "nook_v2_seen";        // 降级用：已看过的回复 key
 const CHAPTERS_KEY = "nook_v2_chapters"; // 每本书上次看到的章节数（新章小圆点）

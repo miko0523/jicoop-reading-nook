@@ -1,9 +1,9 @@
 // 上传书（添书页右栏「自己传」）：走同源 POST upload（X-Filename 头 + 原始 txt 体），CSRF 由运行基址模块补齐。
 // 视觉第二版：从单独的 #/upload 页收进添书页（add.js），逻辑不变：先空体 POST 探主人写权，
 // 能传 → 选 txt / 拖拽 → 传上去 → 入库提示 + 「去看看」；不能传 → 公网锁定态。
-import { api } from "./api.js?v=v1";
-import { esc, toast } from "./people.js?v=v1";
-import { loadAll } from "./store.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { esc, toast } from "./people.js?v=v2";
+import { loadAll } from "./store.js?v=v2";
 
 /** 四段与 topics.js 同序（标题 / 说明 / 输入区 / 主按钮），添书页靠它左右对齐 */
 export function uploadCardHtml() {

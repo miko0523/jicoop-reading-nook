@@ -1,17 +1,17 @@
 // 阅读页：正文排版（系统衬线字体栈）、选中划线/写想法、进度记忆、划线/想法面板（底部 tab / 桌面右栏）
-import { api } from "./api.js?v=v1";
-import { chapterDateLabel, findBook, loadBookAnnotations, store, reloadChapterAnnos, bookStatus, bookUnread, annoKind, serialTag, isOurs, seenChapters } from "./store.js?v=v1";
-import { esc, chapterLabel, stripChapterNo, PEOPLE, authorActor, toast, legendHtml } from "./people.js?v=v1";
-import { mountPanel } from "./panel.js?v=v1";
-import { openCompose } from "./compose.js?v=v1";
-import { openSheet, closeSheet, sheetOpen } from "./sheet.js?v=v1";
-import { openSettings, getSettings } from "./settings.js?v=v1";
-import { markOpened } from "./unread.js?v=v1";
-import { loadChapterMedia, mountChapterMedia, openLightbox } from "./chapter-media.js?v=v1";
-import { placeFigures, figuresHtml } from "./read-figures.js?v=v1";
-import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v1";
-import { createProgressGate, readHash } from "./paper-paginate.js?v=v1";
-import { mountPaperReader } from "./paper-reader.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { chapterDateLabel, findBook, loadBookAnnotations, store, reloadChapterAnnos, bookStatus, bookUnread, annoKind, serialTag, isOurs, seenChapters } from "./store.js?v=v2";
+import { esc, chapterLabel, stripChapterNo, PEOPLE, authorActor, toast, legendHtml } from "./people.js?v=v2";
+import { mountPanel } from "./panel.js?v=v2";
+import { openCompose } from "./compose.js?v=v2";
+import { openSheet, closeSheet, sheetOpen } from "./sheet.js?v=v2";
+import { openSettings, getSettings } from "./settings.js?v=v2";
+import { markOpened } from "./unread.js?v=v2";
+import { loadChapterMedia, mountChapterMedia, openLightbox } from "./chapter-media.js?v=v2";
+import { placeFigures, figuresHtml } from "./read-figures.js?v=v2";
+import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v2";
+import { createProgressGate, readHash } from "./paper-paginate.js?v=v2";
+import { mountPaperReader } from "./paper-reader.js?v=v2";
 
 export { placeAnnos };
 

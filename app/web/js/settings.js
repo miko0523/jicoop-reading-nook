@@ -3,7 +3,7 @@
 // 12/6 重设计 v2：「页面风格 × 明暗」= 四套主题，书架/书详情/待看/添书/顶栏全跟着走（<html data-theme>，见 theme.css）。
 //   纸书的明暗沿用原来的 paperTheme；默认风格新增 defaultTheme（原来没有夜间），两个风格各记各的明暗，
 //   所以老用户升级后看到的还是原来那一套。顶栏 ⚙ 和阅读页 ⚙ 打开的是同一个面板。
-import { openSheet } from "./sheet.js?v=v1";
+import { openSheet } from "./sheet.js?v=v2";
 
 const KEY = "nook_v2_settings";
 const DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", defaultTheme: "day", flipSound: "on" };

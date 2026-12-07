@@ -7,7 +7,7 @@
 //   - 值只认 1（有图）/ 0（明确没有：图片加载失败且同地址回 404/410）；网络错误、其它状态码一律不记，下次再探；
 //   - 读坏了（不是 JSON、不是对象、值不是 0/1）当空表；写入包 try/catch（隐私模式、配额满都不影响页面）；最多留 400 条，旧的先丢。
 // 记录只决定「先画成什么样」，每次打开页面仍照旧探测一遍（同一张图走浏览器缓存，行为与以前一样），结果再回写记录。
-import { assetURL } from "./runtime.js?v=v1";
+import { assetURL } from "./runtime.js?v=v2";
 
 const KEY = "nook_v2_covers";
 const MAX_RECORDS = 400;

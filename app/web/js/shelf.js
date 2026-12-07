@@ -4,10 +4,10 @@
 // 封面图仍是逐本探测（并发 3，书数据先画、封面后补）。先画成什么版式看本机记录（covers.js）：记过有图直接画封面、
 // 记过没图直接画布面，整个过程不切版式；第一次见到的书先画布面，探到图再把封面层叠在布面上淡入（约 200ms），
 // 淡入完才摘掉底下的布面层——只允许「布面 → 封面」这一种变化，不会出现「封面版式 → 布面」的突变。
-import { loadAll, store, isOurs, bookStatus, serialTag, ribbonsOf, newChapterDot, lastReadAt, progressOf, resumeOf } from "./store.js?v=v1";
-import { PEOPLE, person, esc } from "./people.js?v=v1";
-import { coverOf, coverSync, coverProbed } from "./covers.js?v=v1";
-import { state as unreadState } from "./unread.js?v=v1";
+import { loadAll, store, isOurs, bookStatus, serialTag, ribbonsOf, newChapterDot, lastReadAt, progressOf, resumeOf } from "./store.js?v=v2";
+import { PEOPLE, person, esc } from "./people.js?v=v2";
+import { coverOf, coverSync, coverProbed } from "./covers.js?v=v2";
+import { state as unreadState } from "./unread.js?v=v2";
 
 const COVER_CONCURRENCY = 3;
 // 无封面书一律用素布面（theme.css 的 .linen-plain）：成员是可配置的，不按作者写死配色

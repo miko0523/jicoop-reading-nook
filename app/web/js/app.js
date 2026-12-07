@@ -1,17 +1,17 @@
 // 入口：hash 路由。#/ 书架 · #/book/<slug> 书页 · #/read/<slug>/<ch>[?a=<id>&panel=highlight|thought] 阅读
 // #/pending 待看（追债） · #/add 添书（选题信箱 + 上传合成一页）
 // 旧地址 #/topics、#/upload 继续可用：落到添书页并定位到对应那一块（站内外已有链接不失效）。
-import { renderShelf } from "./shelf.js?v=v1";
-import { renderBook } from "./book.js?v=v1";
-import { disposeReader, renderReader } from "./reader.js?v=v1";
-import { renderAdd } from "./add.js?v=v1";
-import { renderPending, owedCount } from "./pending.js?v=v1";
-import { closeSheet } from "./sheet.js?v=v1";
-import { openSettings, themeOf, THEME_LABELS } from "./settings.js?v=v1";
-import { api } from "./api.js?v=v1";
-import { SITE, applyMembers } from "./people.js?v=v1";
-import { configureAuth } from "./runtime.js?v=v1";
-import { parse, routeOf } from "./routes.js?v=v1";
+import { renderShelf } from "./shelf.js?v=v2";
+import { renderBook } from "./book.js?v=v2";
+import { disposeReader, renderReader } from "./reader.js?v=v2";
+import { renderAdd } from "./add.js?v=v2";
+import { renderPending, owedCount } from "./pending.js?v=v2";
+import { closeSheet } from "./sheet.js?v=v2";
+import { openSettings, themeOf, THEME_LABELS } from "./settings.js?v=v2";
+import { api } from "./api.js?v=v2";
+import { SITE, applyMembers } from "./people.js?v=v2";
+import { configureAuth } from "./runtime.js?v=v2";
+import { parse, routeOf } from "./routes.js?v=v2";
 
 const root = document.getElementById("app");
 // 成员表（人名/人色/图例/通知对象）与访问者身份（能否编辑/删除、CSRF 头名）先到位再渲染第一页；

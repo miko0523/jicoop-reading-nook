@@ -1,7 +1,7 @@
 // 页面级数据：书 / 进度 / 状态 / 每本书的批注，以及从它们推出来的"书的样子"
-import { api } from "./api.js?v=v1";
-import { unreadOf, bookmarkActors, refreshUnread, hasNewChapter, lastOpenedLocal } from "./unread.js?v=v1";
-import { authorActor } from "./people.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { unreadOf, bookmarkActors, refreshUnread, hasNewChapter, lastOpenedLocal } from "./unread.js?v=v2";
+import { authorActor } from "./people.js?v=v2";
 
 export const store = {
   books: [], progress: {}, library: {}, topics: [],

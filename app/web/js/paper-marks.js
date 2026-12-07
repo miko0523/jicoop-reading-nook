@@ -1,7 +1,7 @@
 // 纸书页面里的划线（柔和彩铅半截笔）与句尾彩铅小斜撇的 HTML（12/6 从 paper-reader.js 按职责拆出，逻辑未改）。
 // 跨页划线按页切片：只有真正的尾片才画小斜撇。
-import { sliceMarks } from "./anno-locate.js?v=v1";
-import { esc, PEOPLE } from "./people.js?v=v1";
+import { sliceMarks } from "./anno-locate.js?v=v2";
+import { esc, PEOPLE } from "./people.js?v=v2";
 
 function tint(hex, alpha) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));

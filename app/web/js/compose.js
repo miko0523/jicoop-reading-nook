@@ -1,7 +1,7 @@
 // 划线（=重点）/ 写想法（=留言）的抽屉：带「通知谁」多选，默认值走 /api/annotations/<slug>/prefs
-import { api } from "./api.js?v=v1";
-import { NOTIFY_CHOICES, PEOPLE, esc, toast } from "./people.js?v=v1";
-import { openSheet, closeSheet } from "./sheet.js?v=v1";
+import { api } from "./api.js?v=v2";
+import { NOTIFY_CHOICES, PEOPLE, esc, toast } from "./people.js?v=v2";
+import { openSheet, closeSheet } from "./sheet.js?v=v2";
 
 function chipHtml(key, on) {
   const p = PEOPLE[key];

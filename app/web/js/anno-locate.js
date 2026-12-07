@@ -1,6 +1,6 @@
 // 共用批注坐标解析器（默认阅读页与纸书阅读页唯一口径，纯函数可无 DOM 单测）：
 // 严格保留现役 placeAnnos/deco 对「同句重复 (p,o)、锚点前缀重叠、章节修订后换段、anchor_gone」的全部语义。
-import { PEOPLE } from "./people.js?v=v1";
+import { PEOPLE } from "./people.js?v=v2";
 
 function isThoughtAnno(anno) {
   if (anno.kind === "highlight" || anno.kind === "thought") return anno.kind === "thought";

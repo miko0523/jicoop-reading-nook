@@ -22,6 +22,7 @@ test("index.html loads boot.js first, then one stylesheet and one module, all on
   ]);
   assert.deepEqual(sheets, [`css/app.bundle.css?v=${GENERATION}`]);
   assert.ok(html.indexOf("js/boot.js") < html.indexOf("css/app.bundle.css"), "boot.js 必须排在样式表前面，首帧才不白闪");
+  assert.notEqual(GENERATION, "v1", "视觉第二版换了页面结构和合包样式，代际必须进到 v2");
 });
 
 test("committed bundles are byte-identical to a fresh build", () => {

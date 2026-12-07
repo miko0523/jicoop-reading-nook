@@ -240,7 +240,7 @@ test('a chapter-only refresh after failure does not masquerade as a complete boo
 
 test('the entry point and every local module import share one release generation', () => {
   // 12/3 合包后 index.html 只引 app.bundle.js；源码模块之间的 import 仍统一在同一代际（见 tools/build_web.mjs）
-  const generation = 'v1';
+  const generation = 'v2';
   const index = readFileSync(new URL('../app/web/index.html', import.meta.url), 'utf8');
   assert.match(index, new RegExp(`src="js/app\\.bundle\\.js\\?v=${generation}"`));
 

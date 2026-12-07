@@ -6,7 +6,7 @@
 // （10/2）：清单可选字段 images（正文插图）原样带出给 reader.js 归位（read-figures.js），
 //   本模块不解释它；openLightbox 导出给正文插图复用。
 // 只做前端展示；上传服务器/部署不归本模块，本模块不联网、不部署。
-import { assetURL } from "./runtime.js?v=v1";
+import { assetURL } from "./runtime.js?v=v2";
 
 const IDLE_MS = 5000;             // 播放中 5 秒不碰 → 缩回圆钮
 const RING_C = 2 * Math.PI * 15;  // 圆钮进度环周长（r=15）

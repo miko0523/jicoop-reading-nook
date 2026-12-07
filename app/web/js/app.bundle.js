@@ -1,6 +1,6 @@
-// 生成文件，勿手改：node tools/build_web.mjs（v1）
+// 生成文件，勿手改：node tools/build_web.mjs（v2）
 
-// app/web/js/runtime.js?v=v1
+// app/web/js/runtime.js?v=v2
 var readerMount = location.pathname.startsWith("/reader/");
 var APP_BASE = readerMount ? "/reader" : "/v2";
 var API_BASE = readerMount ? `${APP_BASE}/api` : "/api";
@@ -36,7 +36,7 @@ function apiFetch(path, options = {}) {
   return fetch(apiURL(path), { ...options, method, headers, credentials: "same-origin" });
 }
 
-// app/web/js/api.js?v=v1
+// app/web/js/api.js?v=v2
 var JSON_HEADERS = { "Content-Type": "application/json" };
 async function get(path) {
   const r = await apiFetch(path);
@@ -152,7 +152,7 @@ var api = {
   }
 };
 
-// app/web/js/unread.js?v=v1
+// app/web/js/unread.js?v=v2
 var SEEN_KEY = "nook_v2_seen";
 var CHAPTERS_KEY = "nook_v2_chapters";
 var OPENED_KEY = "nook_v2_opened";
@@ -283,7 +283,7 @@ function markOpened(slug) {
   writeJSON(OPENED_KEY, map);
 }
 
-// app/web/js/people.js?v=v1
+// app/web/js/people.js?v=v2
 var FALLBACK_COLOR = "rgba(28,28,28,.4)";
 var HEX_RE = /^#[0-9a-f]{6}$/i;
 var PEOPLE = Object.assign(/* @__PURE__ */ Object.create(null), { user: { name: "我", short: "我", color: "#f4813b" } });
@@ -430,7 +430,7 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.remove(), 2400);
 }
 
-// app/web/js/store.js?v=v1
+// app/web/js/store.js?v=v2
 var store = {
   books: [],
   progress: {},
@@ -597,7 +597,7 @@ function lastReadAt(book2) {
   return lastOpenedLocal(book2.slug);
 }
 
-// app/web/js/covers.js?v=v1
+// app/web/js/covers.js?v=v2
 var KEY = "nook_v2_covers";
 var MAX_RECORDS = 400;
 var resolved = /* @__PURE__ */ new Map();
@@ -670,7 +670,7 @@ function coverProbed(slug) {
   return resolved.has(slug);
 }
 
-// app/web/js/shelf.js?v=v1
+// app/web/js/shelf.js?v=v2
 var COVER_CONCURRENCY = 3;
 function linenOf() {
   return "linen-plain";
@@ -817,7 +817,7 @@ async function renderShelf(root2, isCurrent = () => true) {
   fillCovers(root2, store.books, isCurrent);
 }
 
-// app/web/js/book.js?v=v1
+// app/web/js/book.js?v=v2
 function dayTag(book2, i) {
   const day = chapterDateLabel(book2, i);
   return day ? `<span class="d">${esc(day)}</span>` : "";
@@ -922,7 +922,7 @@ async function renderBook(root2, slug, isCurrent = () => true) {
   });
 }
 
-// app/web/js/panel.js?v=v1
+// app/web/js/panel.js?v=v2
 var TAB_NAME = { highlight: "划线", thought: "想法" };
 function ownerActions(anno) {
   if (!canManageAnnotation(anno)) return "";
@@ -1018,7 +1018,7 @@ function mountPanel(container, { slug, curCh, tab, onJump: onJump2, onSeen, onMu
   } };
 }
 
-// app/web/js/sheet.js?v=v1
+// app/web/js/sheet.js?v=v2
 var current = null;
 function openSheet(html, opts = {}) {
   closeSheet();
@@ -1050,7 +1050,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSheet();
 });
 
-// app/web/js/compose.js?v=v1
+// app/web/js/compose.js?v=v2
 function chipHtml(key, on) {
   const p = PEOPLE[key];
   return `<button type="button" class="chip ${on ? "on" : ""}" data-actor="${esc(key)}"><i style="background:${p.color}"></i>${esc(p.name)}</button>`;
@@ -1138,7 +1138,7 @@ async function openCompose(opts) {
   });
 }
 
-// app/web/js/settings.js?v=v1
+// app/web/js/settings.js?v=v2
 var KEY2 = "nook_v2_settings";
 var DEFAULTS = { fontSize: "m", pageStyle: "default", paperTheme: "day", defaultTheme: "day", flipSound: "on" };
 var SECTIONS = [
@@ -1242,7 +1242,7 @@ function openSettings() {
 }
 apply();
 
-// app/web/js/chapter-media.js?v=v1
+// app/web/js/chapter-media.js?v=v2
 var IDLE_MS = 5e3;
 var RING_C = 2 * Math.PI * 15;
 var cache = {};
@@ -1541,7 +1541,7 @@ function mountChapterMedia(host, { slug, ch, media }) {
   return { dispose };
 }
 
-// app/web/js/read-figures.js?v=v1
+// app/web/js/read-figures.js?v=v2
 var SRC_RE = /^[\w-]+(?:\/[\w-]+)*\.(?:png|jpe?g|webp)$/i;
 var isDim = (v) => Number.isInteger(v) && v > 0;
 function placeFigures(images, nParas, base) {
@@ -1561,7 +1561,7 @@ function figuresHtml(slot) {
   return (slot || []).map((f) => `<figure class="read-fig"><img src="${esc(f.src)}" width="${f.w}" height="${f.h}" loading="lazy" alt=""></figure>`).join("");
 }
 
-// app/web/js/anno-locate.js?v=v1
+// app/web/js/anno-locate.js?v=v2
 function isThoughtAnno(anno) {
   if (anno.kind === "highlight" || anno.kind === "thought") return anno.kind === "thought";
   return !!String(anno.note || "").trim();
@@ -1638,7 +1638,7 @@ function sliceMarks(marks, sliceStart, sliceEnd) {
   return out;
 }
 
-// app/web/js/paper-paginate.js?v=v1
+// app/web/js/paper-paginate.js?v=v2
 var PAGE_CHARS = 1100;
 var PAPER_SERIF = '"Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "PMingLiU", serif';
 var FONT_PRESETS = {
@@ -2192,7 +2192,7 @@ function createDomMeasurer(grid) {
   return { measureLines, measureOpenerRows, computedFontFamily, computedLineHeight, dispose };
 }
 
-// app/web/js/flip-sound.js?v=v1
+// app/web/js/flip-sound.js?v=v2
 var ctx = null;
 var noiseBuf = null;
 var unlockBound = false;
@@ -2309,7 +2309,7 @@ function playFlipSound({ volume = 0.55 } = {}) {
   }
 }
 
-// app/web/js/paper-curl.js?v=v1
+// app/web/js/paper-curl.js?v=v2
 function clipRectByHalfPlane(w, h, mx, my, nx, ny) {
   const rect = [[0, 0], [w, 0], [w, h], [0, h]];
   const out = [];
@@ -2481,7 +2481,7 @@ function drawSpreadCurl(els, dir, SP_W, SP_H, fx, fy, startY, night) {
   return u;
 }
 
-// app/web/js/paper-neighbors.js?v=v1
+// app/web/js/paper-neighbors.js?v=v2
 function createNeighborStore({ slug, chapterCount, loadChapter, headRightOf, isAlive }) {
   const slots = { next: null, prev: null };
   const dataCache = /* @__PURE__ */ new Map();
@@ -2624,7 +2624,7 @@ function createNeighborStore({ slug, chapterCount, loadChapter, headRightOf, isA
   return { remember: remember2, ensure, ready, isCurrent, adopt, drop };
 }
 
-// app/web/js/paper-marks.js?v=v1
+// app/web/js/paper-marks.js?v=v2
 function tint(hex, alpha) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex));
   if (!m) return hex;
@@ -2655,7 +2655,7 @@ function renderSlicedPara(paraText, marks, start, end) {
   return out;
 }
 
-// app/web/js/paper-reader.js?v=v1
+// app/web/js/paper-reader.js?v=v2
 var SESSION_CHAR_LIMIT = 32;
 var sessionCharMap = /* @__PURE__ */ new Map();
 function rememberSessionChar(slug, ch, charPos) {
@@ -4149,7 +4149,7 @@ function mountPaperReader({
   };
 }
 
-// app/web/js/reader.js?v=v1
+// app/web/js/reader.js?v=v2
 var PAGE_CHARS2 = 1100;
 var FIG_WAIT_MS = 1500;
 var ctx2 = null;
@@ -4726,7 +4726,7 @@ async function renderReader(root2, slug, ch, query, isCurrent = () => true) {
   });
 }
 
-// app/web/js/topics.js?v=v1
+// app/web/js/topics.js?v=v2
 var CAD = { daily: "日更", alternate: "隔日", free: "随缘" };
 function claimLine(actor, c) {
   const who = person(actor).name;
@@ -4805,7 +4805,7 @@ async function mountTopics(card) {
   await load();
 }
 
-// app/web/js/upload.js?v=v1
+// app/web/js/upload.js?v=v2
 function uploadCardHtml() {
   return `<section class="add-card add-upload" id="add-upload" data-block="upload">
     <div class="add-head"><h2>自己传</h2><span class="note">上传 txt</span></div>
@@ -4884,7 +4884,7 @@ async function mountUpload(card) {
   });
 }
 
-// app/web/js/add.js?v=v1
+// app/web/js/add.js?v=v2
 async function renderAdd(root2, focus = null) {
   root2.innerHTML = `
     <div class="page-wide add-page">
@@ -4903,7 +4903,7 @@ async function renderAdd(root2, focus = null) {
   settle();
 }
 
-// app/web/js/pending.js?v=v1
+// app/web/js/pending.js?v=v2
 function whoLine(a) {
   if (!("notify" in a) || a.notify === null || a.notify === void 0) return "老规矩：三个人都看得到";
   if (!a.notify.length) return "只收藏，没点名（不催）";
@@ -4958,7 +4958,7 @@ async function renderPending(root2) {
   return list;
 }
 
-// app/web/js/routes.js?v=v1
+// app/web/js/routes.js?v=v2
 var NAV_OF = { book: "shelf", topics: "add", upload: "add" };
 function parse(hash) {
   const raw = String(hash || "").replace(/^#/, "") || "/";

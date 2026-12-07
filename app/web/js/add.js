@@ -1,7 +1,7 @@
 // 添书（视觉第二版）：原「选题」「上传」两页合成一页——左「请他们写」（topics.js）、右「自己传」（upload.js），手机上下排。
 // 旧地址照旧能用：#/topics 落到这一页并定位到「请他们写」，#/upload 定位到「自己传」；#/add 是顶栏入口。
-import { topicsCardHtml, mountTopics } from "./topics.js?v=v1";
-import { uploadCardHtml, mountUpload } from "./upload.js?v=v1";
+import { topicsCardHtml, mountTopics } from "./topics.js?v=v2";
+import { uploadCardHtml, mountUpload } from "./upload.js?v=v2";
 
 /** focus："topics" | "upload" | null（从顶栏进来，停在页顶） */
 export async function renderAdd(root, focus = null) {

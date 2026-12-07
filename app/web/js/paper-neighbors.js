@@ -10,7 +10,7 @@ import {
   makeCacheKey,
   neighborUsable,
   paginateIncremental,
-} from "./paper-paginate.js?v=v1";
+} from "./paper-paginate.js?v=v2";
 
 /**
  * @param {object} o

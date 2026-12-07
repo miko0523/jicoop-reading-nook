@@ -1,7 +1,7 @@
 // 纸书模式动态分页引擎：同章一套行格、离屏实测折行、插图/横幅整格占位、
 // 跨页划线切片（复用 anno-locate.js 共用解析器）、1100 字桶进度双向换算、
 // 含正文/媒体/计算字体指纹的 LRU 缓存与长章空闲分批计算。
-import { placeAnnos, resolveParaMarks, sliceMarks } from "./anno-locate.js?v=v1";
+import { placeAnnos, resolveParaMarks, sliceMarks } from "./anno-locate.js?v=v2";
 
 export { placeAnnos, resolveParaMarks, resolveParaMarks as computeParaMarks, sliceMarks };
 

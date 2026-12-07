@@ -3,17 +3,17 @@
 // - 电脑宽屏三栏书桌 + 双页真正双面印跟手翻页 + 独立固定书脊阴影层
 // - 动态离屏测量分页（等字体加载、按章/字号/宽缓存、长章空闲分批、resize/字号切换按首字锚点落回）
 // - 跨章连续翻页、跨页划线切片与句尾彩铅小斜撇、选字划线/写想法、1100 字桶进度双向换算
-import { armFlipSound, playFlipSound as playFlipSynth, setFlipSoundFile } from "./flip-sound.js?v=v1";
-import { chapterDateLabel, store, reloadChapterAnnos, bookUnread, annoKind } from "./store.js?v=v1";
-import { esc, stripChapterNo, SITE, authorActor, toast, legendHtml } from "./people.js?v=v1";
-import { mountPanel } from "./panel.js?v=v1";
-import { openCompose } from "./compose.js?v=v1";
-import { mountChapterMedia, openLightbox } from "./chapter-media.js?v=v1";
-import { getSettings, setSetting } from "./settings.js?v=v1";
-import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v1";
-import { drawMobileCurl, drawSpreadCurl } from "./paper-curl.js?v=v1";
-import { createNeighborStore } from "./paper-neighbors.js?v=v1";
-import { renderSlicedPara } from "./paper-marks.js?v=v1";
+import { armFlipSound, playFlipSound as playFlipSynth, setFlipSoundFile } from "./flip-sound.js?v=v2";
+import { chapterDateLabel, store, reloadChapterAnnos, bookUnread, annoKind } from "./store.js?v=v2";
+import { esc, stripChapterNo, SITE, authorActor, toast, legendHtml } from "./people.js?v=v2";
+import { mountPanel } from "./panel.js?v=v2";
+import { openCompose } from "./compose.js?v=v2";
+import { mountChapterMedia, openLightbox } from "./chapter-media.js?v=v2";
+import { getSettings, setSetting } from "./settings.js?v=v2";
+import { placeAnnos, resolveParaMarks } from "./anno-locate.js?v=v2";
+import { drawMobileCurl, drawSpreadCurl } from "./paper-curl.js?v=v2";
+import { createNeighborStore } from "./paper-neighbors.js?v=v2";
+import { renderSlicedPara } from "./paper-marks.js?v=v2";
 import {
   anchorToCharPos,
   buildChapterFlow,
@@ -28,7 +28,7 @@ import {
   pageToLegacyProgress,
   paginateIncremental,
   prefetchWanted,
-} from "./paper-paginate.js?v=v1";
+} from "./paper-paginate.js?v=v2";
 
 /* ---------- 同会话内存精确字符位（绝不写进 store.progress 或后端接口） ---------- */
 const SESSION_CHAR_LIMIT = 32;

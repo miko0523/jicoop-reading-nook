@@ -1,5 +1,5 @@
 // 后端接口封装（只用现役接口）
-import { apiFetch, APP_BASE } from "./runtime.js?v=v1";
+import { apiFetch, APP_BASE } from "./runtime.js?v=v2";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 async function get(path) {

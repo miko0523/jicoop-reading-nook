@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const GENERATION = "v1";
+export const GENERATION = "v2";
 export const ESBUILD = "esbuild@0.21.5";
 // theme.css（四套主题 token）排最前；book.css（书详情）跟在 shelf.css 后；paper-loading.css（纸书加载态与首帧）跟在 paper.css 后
 export const CSS_ORDER = ["theme.css", "base.css", "shelf.css", "book.css", "reader.css", "pages.css", "paper.css", "paper-loading.css"];

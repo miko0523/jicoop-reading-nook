@@ -1,9 +1,9 @@
 // 划线 / 想法面板：两个 tab；有新的 tab 亮红点；未读排最前、点一条跳到对应章节；
 // 未读区和当前章节隔开；没有未读只展示当前章节的。展示即已读（口径见 unread.js）。
-import { bookEntries, bookUnread, annoKind, reloadChapterAnnos } from "./store.js?v=v1";
-import { markSeen, state as unreadState } from "./unread.js?v=v1";
-import { avatar, person, esc, chapterLabel, toast, canManageAnnotation } from "./people.js?v=v1";
-import { api } from "./api.js?v=v1";
+import { bookEntries, bookUnread, annoKind, reloadChapterAnnos } from "./store.js?v=v2";
+import { markSeen, state as unreadState } from "./unread.js?v=v2";
+import { avatar, person, esc, chapterLabel, toast, canManageAnnotation } from "./people.js?v=v2";
+import { api } from "./api.js?v=v2";
 
 const TAB_NAME = { highlight: "划线", thought: "想法" };
 
