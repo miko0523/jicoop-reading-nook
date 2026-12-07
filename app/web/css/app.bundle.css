@@ -478,8 +478,8 @@ details.group[open] > summary .label:first-child::before { content: "▾ "; }
   --paper-book-edge: #E5DDD0;
   --paper-book-edge-line: rgba(74, 60, 42, .18);
   --paper-bg-page: #F2ECE0;
-  --paper-text-main: #26221D;
-  --paper-text-head: #312B24;
+  --paper-text-main: #463F35;
+  --paper-text-head: #3A332A;
   --paper-text-mute: rgba(46, 39, 30, .56);
   --paper-text-aux: rgba(46, 39, 30, .38);
   --paper-border-hair: rgba(74, 60, 42, .11);
@@ -505,8 +505,8 @@ details.group[open] > summary .label:first-child::before { content: "▾ "; }
   --paper-book-edge: #2A2520;
   --paper-book-edge-line: rgba(12, 9, 6, .48);
   --paper-bg-page: #322D27;
-  --paper-text-main: #DED7C9;
-  --paper-text-head: #E8E1D3;
+  --paper-text-main: #CEC6B7;
+  --paper-text-head: #DAD2C3;
   --paper-text-mute: rgba(226, 218, 203, .58);
   --paper-text-aux: rgba(226, 218, 203, .40);
   --paper-border-hair: rgba(232, 222, 204, .12);
